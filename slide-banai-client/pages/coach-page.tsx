@@ -1,475 +1,435 @@
-import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { useAuth } from "@/hooks/use-auth";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import Sidebar from "@/components/sidebar";
-import ProgressWithText from "@/components/progress-with-text";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import { PresentationWithMeta, CoachSession, PresentationAnalysis } from "@/lib/types";
-import {
-  Mic,
-  Play,
-  Video,
-  BarChart,
-  List,
-  Loader2,
-  Calendar,
-} from "lucide-react";
+import { PracticeSetup, type PracticeSetupValues } from "@/components/coach/practice-setup";
+import { PracticeSession, type PracticeRecording } from "@/components/coach/practice-session";
+import { PracticeResults } from "@/components/coach/practice-results";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
+import { getQueryFn } from "@/lib/queryClient";
+import { coachService, type PracticeAnalysis } from "@/services/coach.service";
+import type { PresentationWithMeta } from "@/lib/types";
+import type { Slide } from "@shared/schema";
+
+type View = "setup" | "session" | "results" | null;
+
+/** Saved practice session as returned by /api/coach/sessions */
+interface CoachSessionRecord {
+  id: number;
+  presentation_id: number;
+  created_at?: string;
+  content_coverage?: number;
+  pace_score?: number;
+  clarity_score?: number;
+  eye_contact_score?: number;
+  seconds_duration?: number;
+  feedback?: string;
+  strengths?: string[];
+  improvement_tips?: any[];
+}
 
 export default function CoachPage() {
-  const { user } = useAuth();
+  useAuth();
   const { toast } = useToast();
+  const [view, setView] = useState<View>(null);
   const [selectedPresentationId, setSelectedPresentationId] = useState<number | null>(null);
-  const [practiceText, setPracticeText] = useState("");
-  const [isRecording, setIsRecording] = useState(false);
-  const [activeTab, setActiveTab] = useState("practice");
+  const [practiceConfig, setPracticeConfig] = useState<PracticeSetupValues | null>(null);
+  const [recording, setRecording] = useState<PracticeRecording | null>(null);
+  const [analysis, setAnalysis] = useState<PracticeAnalysis | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [showAllSessions, setShowAllSessions] = useState(false);
+  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
 
-  // Fetch presentations
-  const { data: presentations = [] } = useQuery<PresentationWithMeta[]>({
+  const {
+    data: presentations = [],
+    isLoading: presentationsLoading,
+    error: presentationsError,
+  } = useQuery<PresentationWithMeta[]>({
     queryKey: ["/api/presentations"],
+    queryFn: getQueryFn({ on401: "mockData" }),
+    retry: false,
   });
 
-  // Fetch coaching sessions
   const {
-    data: coachSessions = [],
+    data: sessions = [],
     isLoading: sessionsLoading,
     error: sessionsError,
-  } = useQuery<CoachSession[]>({
-    queryKey: ["/api/coach-sessions/user"],
+  } = useQuery<CoachSessionRecord[]>({
+    queryKey: ["/api/coach/sessions"],
+    queryFn: getQueryFn({ on401: "mockData" }),
+    retry: false,
   });
 
-  // Analyze presentation mutation
-  const analyzePresentationMutation = useMutation({
-    mutationFn: async (presentationText: string) => {
-      const res = await apiRequest("POST", "/api/analyze-presentation", {
-        presentationText,
+  useEffect(() => {
+    if (presentationsError || sessionsError) {
+      console.warn("Error fetching coach data:", { presentationsError, sessionsError });
+    }
+  }, [presentationsError, sessionsError, toast]);
+
+  const { data: slides = [], isLoading: slidesLoading } = useQuery<Slide[]>({
+    queryKey: ["/api/slides", selectedPresentationId],
+    queryFn: getQueryFn({ on401: "mockData" }),
+    enabled: !!selectedPresentationId && view === "setup",
+  });
+
+  // Fallback slides so practice works even without a backend
+  const now = new Date();
+  const sampleSlides: Slide[] = [
+    { title: "Introduction", content: "Welcome to the presentation", notes: "Greeting and overview" },
+    { title: "Key Points", content: "Main discussion points", notes: "Discuss key findings" },
+    { title: "Summary", content: "Recap and conclusion", notes: "Summarize and thank audience" },
+  ].map((s, i) => ({
+    id: 10001 + i,
+    presentation_id: selectedPresentationId as number,
+    slide_number: i + 1,
+    background_color: "#ffffff",
+    created_at: now,
+    updated_at: now,
+    ...s,
+  }));
+
+  const practiceSlides =
+    (Array.isArray(slides) && slides.length > 0) || !selectedPresentationId
+      ? (Array.isArray(slides) ? slides : [])
+      : sampleSlides;
+
+  const selectedPresentation =
+    (selectedPresentationId && presentations.find((p) => p.id === selectedPresentationId)) || null;
+
+  const handleSetupComplete = (config: PracticeSetupValues) => {
+    setSelectedPresentationId(config.presentationId);
+    setPracticeConfig(config);
+    setView("session");
+  };
+
+  const showResults = (result: PracticeAnalysis, demo = false) => {
+    setAnalysis(result);
+    setIsDemoMode(demo);
+    setView("results");
+  };
+
+  const analyzeRecording = async (rec: PracticeRecording) => {
+    try {
+      toast({ title: "Analyzing presentation", description: "Processing your practice session with AI..." });
+      const result = await coachService.analyzePractice(rec.presentationId, rec.transcript, rec.videoBlob, rec.duration);
+      showResults(result, false);
+    } catch (err) {
+      console.error("Error analyzing practice:", err);
+      toast({
+        title: "Analysis error",
+        description: "There was an error analyzing your practice. Please try again.",
+        variant: "destructive",
       });
-      return await res.json();
-    },
-    onSuccess: (analysis: PresentationAnalysis) => {
-      // Save coaching session
-      if (selectedPresentationId) {
-        saveCoachSessionMutation.mutate({
-          user_id: user?.id || 0,
-          presentation_id: selectedPresentationId,
+      setView("setup");
+    }
+  };
+
+  const handleSessionComplete = (rec: PracticeRecording) => {
+    setRecording(rec);
+    analyzeRecording(rec);
+  };
+
+  const handleTryAgain = () => {
+    setView("setup");
+    setRecording(null);
+    setAnalysis(null);
+  };
+
+  const handleBack = () => {
+    setView(view === "session" ? "setup" : view === "results" ? "session" : null);
+  };
+
+  const resetAll = () => {
+    setView(null);
+    setSelectedPresentationId(null);
+    setPracticeConfig(null);
+    setRecording(null);
+    setAnalysis(null);
+    setShowAllSessions(false);
+  };
+
+  const backButton = (onClick: () => void, label: string) => (
+    <Button onClick={onClick} variant="ghost" size="sm" className="mr-4">
+      <ArrowLeft className="h-4 w-4 mr-2" />
+      {label}
+    </Button>
+  );
+
+  const renderSetup = () => (
+    <div className="space-y-4">
+      <div className="flex items-center">
+        {backButton(resetAll, "Back")}
+        <h2 className="text-xl font-semibold">Practice Setup</h2>
+      </div>
+      <PracticeSetup
+        presentations={presentations}
+        slides={practiceSlides}
+        isLoading={presentationsLoading || slidesLoading}
+        onComplete={handleSetupComplete}
+      />
+    </div>
+  );
+
+  const renderSession = () => {
+    if (!practiceConfig || !selectedPresentation) return null;
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center">
+          {backButton(handleBack, "Back to Setup")}
+          <h2 className="text-xl font-semibold">Practice Session</h2>
+        </div>
+        <PracticeSession
+          presentation={selectedPresentation}
+          config={practiceConfig}
+          slides={practiceSlides}
+          onComplete={handleSessionComplete}
+          onBack={handleBack}
+        />
+      </div>
+    );
+  };
+
+  const renderResults = () => {
+    if (!analysis || !recording || !selectedPresentation) return null;
+    return (
+      <PracticeResults
+        videoBlob={recording.videoBlob}
+        screenshot={recording.screenshot}
+        transcript={recording.transcript}
+        metrics={{
           content_coverage: analysis.content_coverage,
           pace_score: analysis.pace_score,
           clarity_score: analysis.clarity_score,
           eye_contact_score: analysis.eye_contact_score,
-          feedback: analysis.feedback,
-        });
-      }
-
-      toast({
-        title: "Analysis complete",
-        description: "Your presentation has been analyzed.",
-      });
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Analysis failed",
-        description: error.message,
-        variant: "destructive",
-      });
-      setIsRecording(false);
-    },
-  });
-
-  // Save coach session mutation
-  const saveCoachSessionMutation = useMutation({
-    mutationFn: async (sessionData: any) => {
-      const res = await apiRequest("POST", "/api/coach-sessions", sessionData);
-      return await res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/coach-sessions/user"] });
-      setIsRecording(false);
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Failed to save session",
-        description: error.message,
-        variant: "destructive",
-      });
-      setIsRecording(false);
-    },
-  });
-
-  // Start practice session
-  const handleStartPractice = () => {
-    if (!selectedPresentationId) {
-      toast({
-        title: "No presentation selected",
-        description: "Please select a presentation to practice.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (!practiceText.trim()) {
-      toast({
-        title: "No practice text",
-        description: "Please enter or record your practice speech.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setIsRecording(true);
-    
-    analyzePresentationMutation.mutate(practiceText);
-  };
-
-  // Simulate record speech
-  const handleRecordSpeech = () => {
-    toast({
-      title: "Recording feature",
-      description: "In a full implementation, this would turn on your camera and record your speech.",
-    });
-    
-    setPracticeText(
-      "Today I want to talk about our new product launch. We've been working on this for six months and I'm excited to show you what we've created. Our product solves the key pain points our customers have been facing. The main features include an intuitive dashboard, automated reporting, and seamless integration with existing tools. Based on our research, we expect this to improve productivity by 30%. We're planning to roll this out next quarter and will start with our premium customers."
+          overall_score:
+            analysis.content_coverage * 0.3 +
+            analysis.pace_score * 0.25 +
+            analysis.clarity_score * 0.25 +
+            analysis.eye_contact_score * 0.2,
+        }}
+        feedback={analysis.feedback}
+        strengths={analysis.strengths || []}
+        improvement_tips={analysis.improvement_tips}
+        practice_exercises={analysis.practice_exercises || []}
+        slide_by_slide_feedback={analysis.slide_by_slide_feedback || []}
+        structure_analysis={analysis.structure_analysis}
+        coach_script={analysis.coach_script}
+        delivery_recommendations={analysis.delivery_recommendations}
+        presentationTitle={selectedPresentation.title}
+        duration={recording.duration}
+        date={new Date()}
+        isDemoMode={isDemoMode}
+        onBack={handleBack}
+        onTryAgain={handleTryAgain}
+      />
     );
   };
 
-  const latestSession = coachSessions.length > 0 ? coachSessions[0] : null;
+  const renderSessionDetails = () => {
+    if (!selectedSessionId) return null;
+    const session = sessions.find((s) => s.id === selectedSessionId);
+    if (!session) return null;
+    const presentation = presentations.find((p) => p.id === session.presentation_id);
+    const overall = Math.round(
+      (session.content_coverage || 0) * 0.3 +
+        (session.pace_score || 0) * 0.25 +
+        (session.clarity_score || 0) * 0.25 +
+        (session.eye_contact_score || 0) * 0.2,
+    );
 
-  return (
-    <div className="flex h-screen overflow-hidden">
-      <Sidebar />
+    const metric = (label: string, value?: number) => (
+      <div>
+        <h4 className="text-sm text-gray-500">{label}</h4>
+        <div className="text-2xl font-semibold">{value}%</div>
+      </div>
+    );
 
-      <div className="flex flex-col w-0 flex-1 overflow-hidden">
-        <main className="flex-1 relative overflow-y-auto focus:outline-none">
-          <div className="py-6 px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between">
-              <div>
-                <h1 className="text-2xl font-semibold text-gray-900">
-                  Presentation Coach
-                </h1>
-                <p className="mt-1 text-sm text-gray-500">
-                  Practice your presentation skills and get AI feedback
-                </p>
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center">
+          {backButton(() => setSelectedSessionId(null), "Back to Sessions")}
+          <h2 className="text-xl font-semibold">Session Details: {presentation?.title || "Untitled Presentation"}</h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-4">
+            <div className="bg-white p-6 rounded-lg shadow-sm">
+              <h3 className="text-lg font-medium mb-4">Performance Metrics</h3>
+              <div className="grid grid-cols-2 gap-4">
+                {metric("Content Coverage", session.content_coverage)}
+                {metric("Clarity", session.clarity_score)}
+                {metric("Pace", session.pace_score)}
+                {metric("Eye Contact", session.eye_contact_score)}
+                <div className="col-span-2">
+                  <h4 className="text-sm text-gray-500">Overall Score</h4>
+                  <div className="text-3xl font-semibold text-primary">{overall}%</div>
+                </div>
               </div>
             </div>
-
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-6">
-              <TabsList>
-                <TabsTrigger value="practice">
-                  <Play className="h-4 w-4 mr-2" />
-                  Practice
-                </TabsTrigger>
-                <TabsTrigger value="history">
-                  <Calendar className="h-4 w-4 mr-2" />
-                  Practice History
-                </TabsTrigger>
-              </TabsList>
-              
-              <TabsContent value="practice" className="mt-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <Card className="md:col-span-2">
-                    <CardContent className="pt-6">
-                      <h2 className="text-lg font-medium mb-4">Practice Your Presentation</h2>
-                      
-                      <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
-                          Select Presentation
-                        </label>
-                        <Select 
-                          value={selectedPresentationId?.toString() || ""} 
-                          onValueChange={(value) => setSelectedPresentationId(Number(value))}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select a presentation" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {presentations.map((presentation) => (
-                              <SelectItem 
-                                key={presentation.id} 
-                                value={presentation.id.toString()}
-                              >
-                                {presentation.title}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      
-                      <div className="aspect-w-16 aspect-h-9 bg-gray-100 rounded-lg overflow-hidden mb-4">
-                        <div className="flex items-center justify-center">
-                          <div className="text-center">
-                            <Video className="h-12 w-12 text-gray-400 mx-auto" />
-                            <p className="mt-2 text-sm text-gray-500">
-                              Turn on your camera to practice your presentation
-                            </p>
-                            <Button 
-                              className="mt-4"
-                              onClick={handleRecordSpeech}
-                              disabled={isRecording}
-                            >
-                              <Mic className="h-4 w-4 mr-2" />
-                              Start Recording
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                      
-                      <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
-                          Practice Speech
-                        </label>
-                        <Textarea
-                          placeholder="Enter your practice speech here or record it with your camera..."
-                          className="min-h-[150px]"
-                          value={practiceText}
-                          onChange={(e) => setPracticeText(e.target.value)}
-                          disabled={isRecording}
-                        />
-                      </div>
-                      
-                      <Button 
-                        className="w-full" 
-                        onClick={handleStartPractice}
-                        disabled={isRecording || !selectedPresentationId || !practiceText.trim()}
-                      >
-                        {analyzePresentationMutation.isPending ? (
-                          <>
-                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                            Analyzing...
-                          </>
-                        ) : (
-                          <>
-                            <BarChart className="h-4 w-4 mr-2" />
-                            Analyze Performance
-                          </>
-                        )}
-                      </Button>
-                    </CardContent>
-                  </Card>
-                  
-                  <Card>
-                    <CardContent className="pt-6">
-                      <h2 className="text-lg font-medium mb-4">Performance Metrics</h2>
-                      
-                      {latestSession ? (
-                        <div className="space-y-4">
-                          <ProgressWithText
-                            label="Content Coverage"
-                            value={latestSession.content_coverage || 0}
-                          />
-                          <ProgressWithText
-                            label="Pace"
-                            value={latestSession.pace_score || 0}
-                          />
-                          <ProgressWithText
-                            label="Clarity"
-                            value={latestSession.clarity_score || 0}
-                          />
-                          <ProgressWithText
-                            label="Eye Contact"
-                            value={latestSession.eye_contact_score || 0}
-                          />
-                          
-                          <div className="mt-6 p-3 bg-gray-50 rounded-md">
-                            <h3 className="text-sm font-medium text-gray-900 mb-2">
-                              Coach Feedback
-                            </h3>
-                            <p className="text-sm text-gray-600">
-                              {latestSession.feedback || "No feedback available"}
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center py-8 text-center">
-                          <BarChart className="h-12 w-12 text-gray-300 mb-2" />
-                          <h3 className="text-gray-500 font-medium">No practice data yet</h3>
-                          <p className="text-gray-400 text-sm mt-1">
-                            Complete a practice session to see your metrics
-                          </p>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+            <div className="bg-white p-6 rounded-lg shadow-sm">
+              <h3 className="text-lg font-medium mb-4">Session Information</h3>
+              <div className="space-y-2">
+                <div>
+                  <span className="text-sm text-gray-500">Date</span>
+                  <div>{session.created_at ? new Date(session.created_at).toLocaleString() : "N/A"}</div>
                 </div>
-                
-                <Card className="mt-6">
-                  <CardContent className="pt-6">
-                    <h2 className="text-lg font-medium mb-4">Coaching Tips</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="p-4 border rounded-md bg-gray-50">
-                        <h3 className="font-medium text-gray-800 mb-2">
-                          <List className="h-4 w-4 inline mr-2" />
-                          Improve Content Coverage
-                        </h3>
-                        <ul className="list-disc pl-5 text-sm text-gray-600 space-y-1">
-                          <li>Focus on key points rather than trying to cover everything</li>
-                          <li>Use concrete examples to illustrate main concepts</li>
-                          <li>Summarize important takeaways at the end of each section</li>
-                        </ul>
-                      </div>
-                      
-                      <div className="p-4 border rounded-md bg-gray-50">
-                        <h3 className="font-medium text-gray-800 mb-2">
-                          <List className="h-4 w-4 inline mr-2" />
-                          Improve Pace
-                        </h3>
-                        <ul className="list-disc pl-5 text-sm text-gray-600 space-y-1">
-                          <li>Practice with a timer to get familiar with your timing</li>
-                          <li>Mark places in your notes where you can slow down</li>
-                          <li>Use pauses strategically to emphasize key points</li>
-                        </ul>
-                      </div>
-                      
-                      <div className="p-4 border rounded-md bg-gray-50">
-                        <h3 className="font-medium text-gray-800 mb-2">
-                          <List className="h-4 w-4 inline mr-2" />
-                          Improve Clarity
-                        </h3>
-                        <ul className="list-disc pl-5 text-sm text-gray-600 space-y-1">
-                          <li>Avoid jargon unless your audience is familiar with it</li>
-                          <li>Use simple, concise language to explain complex ideas</li>
-                          <li>Structure your presentation with clear transitions</li>
-                        </ul>
-                      </div>
-                      
-                      <div className="p-4 border rounded-md bg-gray-50">
-                        <h3 className="font-medium text-gray-800 mb-2">
-                          <List className="h-4 w-4 inline mr-2" />
-                          Improve Eye Contact
-                        </h3>
-                        <ul className="list-disc pl-5 text-sm text-gray-600 space-y-1">
-                          <li>Practice looking at different areas of the room</li>
-                          <li>Try the "triangle technique" - look at different faces</li>
-                          <li>Reduce reliance on notes to maintain audience connection</li>
-                        </ul>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
-              
-              <TabsContent value="history" className="mt-6">
-                <Card>
-                  <CardContent className="pt-6">
-                    <h2 className="text-lg font-medium mb-4">Practice History</h2>
-                    
-                    {sessionsLoading ? (
-                      <div className="flex justify-center items-center py-12">
-                        <Loader2 className="h-8 w-8 animate-spin text-primary-500" />
-                      </div>
-                    ) : sessionsError ? (
-                      <div className="bg-red-50 p-4 rounded-md text-center">
-                        <p className="text-red-500">Failed to load practice history. Please try again.</p>
-                      </div>
-                    ) : coachSessions.length === 0 ? (
-                      <div className="text-center py-8">
-                        <Calendar className="h-12 w-12 text-gray-300 mx-auto mb-2" />
-                        <h3 className="text-gray-500 font-medium">No practice history</h3>
-                        <p className="text-gray-400 text-sm mt-1">
-                          Your practice sessions will appear here
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200">
-                          <thead className="bg-gray-50">
-                            <tr>
-                              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Date
-                              </th>
-                              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Presentation
-                              </th>
-                              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Content
-                              </th>
-                              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Pace
-                              </th>
-                              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Clarity
-                              </th>
-                              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Eye Contact
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="bg-white divide-y divide-gray-200">
-                            {coachSessions.map((session) => {
-                              const presentation = presentations.find(p => p.id === session.presentation_id);
-                              return (
-                                <tr key={session.id}>
-                                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                    {new Date(session.created_at || "").toLocaleDateString()}
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                    {presentation?.title || "Unknown"}
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap">
-                                    <div className="w-24">
-                                      <ProgressWithText
-                                        label=""
-                                        value={session.content_coverage || 0}
-                                        size="sm"
-                                      />
-                                    </div>
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap">
-                                    <div className="w-24">
-                                      <ProgressWithText
-                                        label=""
-                                        value={session.pace_score || 0}
-                                        size="sm"
-                                      />
-                                    </div>
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap">
-                                    <div className="w-24">
-                                      <ProgressWithText
-                                        label=""
-                                        value={session.clarity_score || 0}
-                                        size="sm"
-                                      />
-                                    </div>
-                                  </td>
-                                  <td className="px-6 py-4 whitespace-nowrap">
-                                    <div className="w-24">
-                                      <ProgressWithText
-                                        label=""
-                                        value={session.eye_contact_score || 0}
-                                        size="sm"
-                                      />
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </TabsContent>
-            </Tabs>
+                <div>
+                  <span className="text-sm text-gray-500">Duration</span>
+                  <div>
+                    {session.seconds_duration ? `${Math.round(session.seconds_duration / 60)} minutes` : "N/A"}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </main>
+
+          <div className="space-y-4">
+            <div className="bg-white p-6 rounded-lg shadow-sm">
+              <h3 className="text-lg font-medium mb-4">Feedback</h3>
+              <p className="whitespace-pre-wrap">{session.feedback}</p>
+            </div>
+            <div className="bg-white p-6 rounded-lg shadow-sm">
+              <h3 className="text-lg font-medium mb-4">Strengths</h3>
+              <ul className="list-disc pl-5 space-y-1">
+                {session.strengths && session.strengths.length > 0 ? (
+                  session.strengths.map((s, i) => <li key={i}>{s}</li>)
+                ) : (
+                  <li>No strengths recorded</li>
+                )}
+              </ul>
+            </div>
+            <div className="bg-white p-6 rounded-lg shadow-sm">
+              <h3 className="text-lg font-medium mb-4">Improvement Tips</h3>
+              <ul className="list-disc pl-5 space-y-1">
+                {Array.isArray(session.improvement_tips) && session.improvement_tips.length > 0 ? (
+                  session.improvement_tips.map((tip, i) => (
+                    <li key={i}>
+                      <strong>{tip.area || "Improvement"}:</strong> {tip.tip || tip}
+                    </li>
+                  ))
+                ) : (
+                  <li>No improvement tips recorded</li>
+                )}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div className="text-center mt-6">
+          <Button onClick={() => setView("setup")} className="ml-2">
+            Start New Practice
+          </Button>
+        </div>
       </div>
+    );
+  };
+
+  const renderHome = () => (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4">
+        <h1 className="text-2xl font-bold">Presentation Coach</h1>
+        <Button onClick={() => setView("setup")}>Start Practicing</Button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="space-y-4">
+          <h2 className="text-xl font-semibold">{showAllSessions ? "All Practice Sessions" : "Recent Practice Sessions"}</h2>
+          {sessionsLoading ? (
+            <p>Loading sessions...</p>
+          ) : sessions.length > 0 ? (
+            <div className="space-y-4">
+              {(showAllSessions ? sessions : sessions.slice(0, 3)).map((session) => (
+                <div
+                  key={session.id}
+                  className="border rounded-lg p-4 cursor-pointer hover:border-primary transition-colors"
+                  onClick={() => setSelectedSessionId(session.id)}
+                >
+                  <div className="flex justify-between">
+                    <h3 className="font-medium">
+                      {presentations.find((p) => p.id === session.presentation_id)?.title || "Untitled Presentation"}
+                    </h3>
+                    <span className="text-sm text-gray-500">
+                      {session.created_at ? new Date(session.created_at).toLocaleDateString() : "N/A"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-4 mt-2">
+                    <div>
+                      <span className="text-sm text-gray-500">Content Coverage</span>
+                      <div className="font-medium">{session.content_coverage}%</div>
+                    </div>
+                    <div>
+                      <span className="text-sm text-gray-500">Clarity</span>
+                      <div className="font-medium">{session.clarity_score}%</div>
+                    </div>
+                    <div>
+                      <span className="text-sm text-gray-500">Pace</span>
+                      <div className="font-medium">{session.pace_score}%</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              <Button variant="outline" className="w-full" onClick={() => setShowAllSessions(!showAllSessions)}>
+                {showAllSessions ? "Show Recent Sessions" : "View All Sessions"}
+              </Button>
+            </div>
+          ) : (
+            <div className="text-center py-8 border rounded-lg">
+              <p className="text-gray-500">No practice sessions yet</p>
+              <Button onClick={() => setView("setup")} className="mt-4">
+                Start Practicing
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <h2 className="text-xl font-semibold">Available Presentations</h2>
+          {presentationsLoading ? (
+            <p>Loading presentations...</p>
+          ) : presentations.length > 0 ? (
+            <div className="space-y-4">
+              {presentations.slice(0, 5).map((p) => (
+                <div
+                  key={p.id}
+                  className="border rounded-lg p-4 cursor-pointer hover:border-primary transition-colors"
+                  onClick={() => {
+                    setSelectedPresentationId(p.id);
+                    setView("setup");
+                  }}
+                >
+                  <h3 className="font-medium">{p.title}</h3>
+                  <div className="flex justify-between mt-2">
+                    <span className="text-sm text-gray-500">
+                      {(Array.isArray(slides) ? slides.filter((s) => s.presentation_id === p.id).length : 0) || 0} slides
+                    </span>
+                    <span className="text-sm text-gray-500">Last edited {p.lastEditedAgo || "recently"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-8 border rounded-lg">
+              <p className="text-gray-500">No presentations available</p>
+              <p className="text-sm text-gray-400 mt-2">Create a presentation first to start practicing</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col md:flex-row h-screen bg-gray-50">
+      <Sidebar />
+      <main className="flex-1 p-6 md:p-10 overflow-auto">
+        {view === "setup" && renderSetup()}
+        {view === "session" && renderSession()}
+        {view === "results" && renderResults()}
+        {!view && selectedSessionId && renderSessionDetails()}
+        {!view && !selectedSessionId && renderHome()}
+      </main>
     </div>
   );
 }

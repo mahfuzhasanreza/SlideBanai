@@ -12,6 +12,7 @@ import SubscriptionPage from "@/pages/subscription-page";
 import ApiTestPage from "@/pages/api-test-page";
 import OcrTestPage from "@/pages/ocr-test-page";
 import CanvaPage from "@/pages/canva-page";
+import TestTranscriptionPage from "@/pages/test-transcription-page";
 import { ProtectedRoute } from "./lib/protected-route";
 import { AuthProvider } from "./hooks/use-auth";
 
@@ -29,6 +30,7 @@ function Router() {
       <ProtectedRoute path="/canva" component={CanvaPage} />
       <ProtectedRoute path="/api-test" component={ApiTestPage} />
       <ProtectedRoute path="/ocr-test" component={OcrTestPage} />
+      <ProtectedRoute path="/test-transcription" component={TestTranscriptionPage} />
       <Route component={NotFound} />
     </Switch>
   );

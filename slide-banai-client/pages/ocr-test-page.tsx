@@ -1,14 +1,12 @@
 import { useState } from "react";
-import { useAuth } from "@/hooks/use-auth";
+import { Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { Upload, Loader2 } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { useToast } from "@/hooks/use-toast";
+import { resolveApiUrl } from "@/lib/queryClient";
 
 export default function OcrTestPage() {
-  const { user } = useAuth();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -28,87 +26,46 @@ export default function OcrTestPage() {
       setError("Please select a file to upload");
       return;
     }
-
     setIsLoading(true);
     setError(null);
 
-    // Create a FormData object to send the file
     const formData = new FormData();
     formData.append("file", file);
 
     try {
-      // Use fetch directly as apiRequest doesn't support FormData
-      const response = await fetch("/api/ocr", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || "Failed to process the document");
+      const res = await fetch(resolveApiUrl("/api/ocr"), { method: "POST", body: formData });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.message || "Failed to process the document");
       }
-
-      const data = await response.json();
+      const data = await res.json();
       setResult(data);
-      toast({
-        title: "Document processed successfully",
-        description: "Text extracted from the document",
-      });
-    } catch (error) {
-      console.error("Error processing document:", error);
-      setError(error instanceof Error ? error.message : "Failed to process the document");
-      toast({
-        title: "Error processing document",
-        description: error instanceof Error ? error.message : "Failed to process the document",
-        variant: "destructive",
-      });
+      toast({ title: "Document processed successfully", description: "Text extracted from the document" });
+    } catch (err) {
+      console.error("Error processing document:", err);
+      const message = err instanceof Error ? err.message : "Failed to process the document";
+      setError(message);
+      toast({ title: "Error processing document", description: message, variant: "destructive" });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const getFileTypeSupport = () => {
-    return (
-      <ul className="list-disc list-inside text-sm text-muted-foreground mt-2">
-        <li>PDF documents (.pdf)</li>
-        <li>Word documents (.docx)</li>
-        <li>PowerPoint presentations (.pptx)</li>
-        <li>Images (.jpg, .jpeg, .png)</li>
-      </ul>
-    );
-  };
-
-  if (!user) {
-    return (
-      <div className="flex items-center justify-center min-h-screen p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle>OCR Test Page</CardTitle>
-            <CardDescription>You need to login to test the OCR functionality</CardDescription>
-          </CardHeader>
-          <CardFooter>
-            <Button className="w-full" onClick={() => window.location.href = "/auth"}>
-              Go to Login
-            </Button>
-          </CardFooter>
-        </Card>
-      </div>
-    );
-  }
-
   return (
     <div className="container mx-auto py-10 max-w-4xl">
       <h1 className="text-3xl font-bold mb-4">OCR Test Page</h1>
       <p className="mb-8">Upload a document and extract text using OCR</p>
-      
+
       <Card className="mb-8">
         <CardHeader>
           <CardTitle>Upload Document</CardTitle>
-          <CardDescription>
-            Upload a file to extract text using OCR
-            {getFileTypeSupport()}
-          </CardDescription>
+          <CardDescription>Upload a file to extract text using OCR</CardDescription>
+          <ul className="list-disc list-inside text-sm text-muted-foreground mt-2">
+            <li>PDF documents (.pdf)</li>
+            <li>Word documents (.docx)</li>
+            <li>PowerPoint presentations (.pptx)</li>
+            <li>Images (.jpg, .jpeg, .png)</li>
+          </ul>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit}>

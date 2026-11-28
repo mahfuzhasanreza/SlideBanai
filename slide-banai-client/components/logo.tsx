@@ -1,11 +1,11 @@
 import React from "react";
 
-interface LogoProps {
+interface LogoProps extends React.HTMLAttributes<HTMLDivElement> {
   size?: "sm" | "md" | "lg";
   withText?: boolean;
 }
 
-export function Logo({ size = "md", withText = true }: LogoProps) {
+export function Logo({ size = "md", withText = true, className = "", ...props }: LogoProps) {
   const sizeClasses = {
     sm: "w-6 h-6",
     md: "w-8 h-8",
@@ -19,7 +19,7 @@ export function Logo({ size = "md", withText = true }: LogoProps) {
   };
 
   return (
-    <div className="flex items-center">
+    <div className={`flex items-center ${className}`} {...props}>
       <div
         className={`${sizeClasses[size]} bg-primary-600 rounded-md flex items-center justify-center text-white font-bold`}
       >

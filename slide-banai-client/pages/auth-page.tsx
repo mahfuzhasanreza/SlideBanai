@@ -86,9 +86,10 @@ export default function AuthPage() {
   // Email + Password login form
   const emailLoginForm = useForm<EmailLoginValues>({
     resolver: zodResolver(emailLoginSchema),
+    // Demo account pre-filled (same as the live site)
     defaultValues: {
-      email: "",
-      password: "",
+      email: "test@test.com",
+      password: "12345678",
     },
   });
 
@@ -417,7 +418,7 @@ export default function AuthPage() {
         <div className="w-full max-w-md space-y-8">
           <div className="flex flex-col items-center justify-center space-y-2">
             <Logo size="lg" />
-            <h1 className="text-2xl font-bold">SlideCraft AI</h1>
+            <h1 className="text-2xl font-bold">SlideBanai</h1>
             <p className="text-gray-500 dark:text-gray-400 text-center">
               Sign in to create beautiful presentations with AI
             </p>
@@ -434,7 +435,7 @@ export default function AuthPage() {
             Transform Your Presentation Experience
           </h2>
           <p className="text-lg text-center">
-            SlideCraft AI helps you create stunning presentations in minutes,
+            SlideBanai helps you create stunning presentations in minutes,
             not hours. Leverage AI to generate professional slides from your
             content.
           </p>

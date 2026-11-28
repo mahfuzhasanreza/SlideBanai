@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { OutlineEditor } from "@/components/outline-editor";
 import { useAuth } from "@/hooks/use-auth";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, resolveApiUrl } from "@/lib/queryClient";
 import { useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogClose } from "@/components/ui/dialog";
@@ -129,9 +130,23 @@ export default function CreatePresentationModal({
       
       // If we have a generated outline, use that for slide generation
       if (generatedOutline) {
+        const formattedOutline = {
+          title: generatedOutline.title,
+          slides:
+            generatedOutline.outline?.map((slide: any) => ({
+              slide_number: slide.slide_number || 0,
+              title: slide.title || "",
+              content: Array.isArray(slide.key_points) ? slide.key_points.join("\n* ") : "",
+              slide_type: slide.type || "content",
+              notes: slide.notes || "",
+              background_color: "#ffffff",
+              layout_type:
+                slide.type === "title" ? "title" : slide.type === "conclusion" ? "conclusion" : "standard",
+            })) || [],
+        };
         generateSlidesFromOutlineMutation.mutate({
           presentationId: presentation.id,
-          outline: generatedOutline,
+          outline: formattedOutline,
           designVariants: 3
         });
       } else {
@@ -328,7 +343,7 @@ export default function CreatePresentationModal({
     formData.append("file", file);
 
     try {
-      const response = await fetch("/api/ocr", {
+      const response = await fetch(resolveApiUrl("/api/ocr"), {
         method: "POST",
         body: formData,
         credentials: "include",
@@ -365,6 +380,16 @@ export default function CreatePresentationModal({
 
   // Create presentation from refined data
   const handleCreatePresentation = () => {
+    if (!user) {
+      toast({
+        title: "Authentication Required",
+        description: "Please log in to create a presentation",
+        variant: "destructive",
+      });
+      navigate("/auth");
+      onOpenChange(false);
+      return;
+    }
     const data = {
       title: creationMethod === 'idea' 
         ? promptForm.getValues('title') 
@@ -800,71 +825,14 @@ export default function CreatePresentationModal({
       case STEPS.EDIT_OUTLINE:
         // Show the generated outline with editable fields
         return generatedOutline ? (
-          <div className="py-4 space-y-4">
-            <h3 className="text-lg font-medium">Edit Your Presentation Outline</h3>
-            <p className="text-sm text-gray-500 mb-4">
-              Review and edit the generated outline before creating your presentation
-            </p>
-            
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Presentation Title</Label>
-                <Input 
-                  value={
-                    creationMethod === 'idea' 
-                      ? promptForm.getValues('title') 
-                      : uploadForm.getValues('title')
-                  } 
-                  onChange={(e) => {
-                    if (creationMethod === 'idea') {
-                      promptForm.setValue('title', e.target.value);
-                    } else {
-                      uploadForm.setValue('title', e.target.value);
-                    }
-                  }}
-                  className="font-medium"
-                />
-              </div>
-              
-              <div className="border rounded-md overflow-hidden">
-                <div className="bg-gray-50 p-3 border-b">
-                  <h4 className="font-medium">Slide Outline</h4>
-                </div>
-                
-                <div className="p-3 space-y-4 max-h-[300px] overflow-y-auto">
-                  {generatedOutline.slides?.map((slide: any, index: number) => (
-                    <div key={index} className="space-y-2">
-                      <div className="flex items-center">
-                        <div className="bg-primary text-white w-6 h-6 rounded-full flex items-center justify-center mr-2 flex-shrink-0">
-                          {index + 1}
-                        </div>
-                        <Input 
-                          value={slide.title} 
-                          onChange={(e) => {
-                            const newOutline = {...generatedOutline};
-                            newOutline.slides[index].title = e.target.value;
-                            setGeneratedOutline(newOutline);
-                          }}
-                          className="font-medium"
-                        />
-                      </div>
-                      
-                      <div className="pl-8">
-                        <Textarea 
-                          value={slide.content} 
-                          onChange={(e) => {
-                            const newOutline = {...generatedOutline};
-                            newOutline.slides[index].content = e.target.value;
-                            setGeneratedOutline(newOutline);
-                          }}
-                          className="min-h-[80px] text-sm"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          <div className="py-4">
+            <OutlineEditor
+              outline={generatedOutline}
+              setOutline={setGeneratedOutline}
+              promptForm={promptForm}
+              uploadForm={uploadForm}
+              creationMethod={creationMethod}
+            />
           </div>
         ) : (
           <div className="py-10 flex flex-col items-center justify-center">
@@ -921,50 +889,23 @@ export default function CreatePresentationModal({
                       generateOutlineMutation.isPending ||
                       generateSlidesFromOutlineMutation.isPending;
     
-    return (
-      <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between sm:space-x-2">
-        {currentStep !== STEPS.SELECT_METHOD && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleBack}
-            disabled={isPending}
-          >
+    const cancelButton = (
+      <DialogClose asChild>
+        <Button type="button" variant="ghost">
+          Cancel
+        </Button>
+      </DialogClose>
+    );
+
+    if (currentStep === STEPS.EDIT_OUTLINE) {
+      return (
+        <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between sm:space-x-2">
+          <Button type="button" variant="outline" onClick={handleBack} disabled={isPending}>
             Back
           </Button>
-        )}
-        
-        <div className="flex flex-col space-y-2 sm:flex-row sm:space-y-0 sm:space-x-2">
-          <DialogClose asChild>
-            <Button type="button" variant="ghost">
-              Cancel
-            </Button>
-          </DialogClose>
-          
-          {currentStep !== STEPS.EDIT_OUTLINE ? (
-            <Button
-              type="button"
-              onClick={handleNext}
-              disabled={
-                isPending || 
-                (currentStep === STEPS.FILE_UPLOAD && isUploading)
-              }
-            >
-              {generateOutlineMutation.isPending ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Generating...
-                </>
-              ) : (
-                "Continue"
-              )}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              onClick={handleCreatePresentation}
-              disabled={isPending}
-            >
+          <div className="flex flex-col space-y-2 sm:flex-row sm:space-y-0 sm:space-x-2">
+            {cancelButton}
+            <Button type="button" onClick={handleCreatePresentation} disabled={isPending}>
               {createPresentationMutation.isPending || generateSlidesFromOutlineMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -974,7 +915,36 @@ export default function CreatePresentationModal({
                 "Create my presentation"
               )}
             </Button>
-          )}
+          </div>
+        </DialogFooter>
+      );
+    }
+
+    // While the outline is being generated only allow cancelling
+    if (generateOutlineMutation.isPending) {
+      return (
+        <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
+          {cancelButton}
+        </DialogFooter>
+      );
+    }
+
+    return (
+      <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between sm:space-x-2">
+        {currentStep !== STEPS.SELECT_METHOD && (
+          <Button type="button" variant="outline" onClick={handleBack} disabled={isPending}>
+            Back
+          </Button>
+        )}
+        <div className="flex flex-col space-y-2 sm:flex-row sm:space-y-0 sm:space-x-2">
+          {cancelButton}
+          <Button
+            type="button"
+            onClick={handleNext}
+            disabled={isPending || (currentStep === STEPS.FILE_UPLOAD && isUploading)}
+          >
+            {currentStep === STEPS.REFINE ? "Generate outline" : "Continue"}
+          </Button>
         </div>
       </DialogFooter>
     );

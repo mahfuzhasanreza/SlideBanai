@@ -10,9 +10,9 @@ import {
   Upload,
   Plus,
   Loader2,
-  ExternalLink,
 } from "lucide-react";
 import Sidebar from "@/components/sidebar";
+import Logo from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import PresentationCard from "@/components/presentation-card";
 import TemplateCard from "@/components/template-card";
@@ -67,30 +67,18 @@ export default function DashboardPage() {
     <div className="flex h-screen overflow-hidden">
       <Sidebar />
 
-      <div className="flex flex-col w-0 flex-1 overflow-hidden">
-        <div className="relative z-10 flex-shrink-0 flex h-16 bg-white border-b border-gray-200 md:hidden">
-          <button className="px-4 border-r border-gray-200 text-gray-500 focus:outline-none focus:bg-gray-100 focus:text-gray-600 md:hidden">
-            <svg
-              className="h-6 w-6"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 12h8m-8 6h16"
-              />
-            </svg>
-          </button>
-        </div>
+      <div className="flex flex-col w-full flex-1 overflow-hidden">
+        <header className="sticky top-0 z-10 flex h-16 items-center gap-4 border-b bg-background px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-1 items-center gap-4">
+            <div className="flex lg:hidden" />
+            <Logo className="hidden md:block" />
+          </div>
+        </header>
 
         <main className="flex-1 relative overflow-y-auto focus:outline-none">
           <div className="py-6 px-4 sm:px-6 lg:px-8">
             {/* Dashboard Header */}
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col space-y-4 md:flex-row md:items-center md:justify-between md:space-y-0">
               <div>
                 <h1 className="text-2xl font-semibold text-gray-900">
                   Welcome back, {user?.name || user?.username}
@@ -99,18 +87,12 @@ export default function DashboardPage() {
                   Here's what's happening with your presentations.
                 </p>
               </div>
-              <div className="mt-4 md:mt-0 flex space-x-3">
-                <Button variant="outline" size="sm">
+              <div className="flex flex-wrap gap-3">
+                <Button variant="outline" size="sm" className="flex-grow sm:flex-grow-0">
                   <Upload className="h-4 w-4 mr-2" />
                   Upload Notes
                 </Button>
-                <Link href="/canva">
-                  <Button variant="outline" size="sm">
-                    <ExternalLink className="h-4 w-4 mr-2" />
-                    Canva Integration
-                  </Button>
-                </Link>
-                <Button size="sm" onClick={() => setCreateModalOpen(true)}>
+                <Button size="sm" onClick={() => setCreateModalOpen(true)} className="flex-grow sm:flex-grow-0">
                   <Plus className="h-4 w-4 mr-2" />
                   New Presentation
                 </Button>
@@ -188,7 +170,7 @@ export default function DashboardPage() {
 
             {/* Recent Presentations */}
             <div className="mt-8">
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                 <h2 className="text-lg font-medium text-gray-900">
                   Recent Presentations
                 </h2>
@@ -247,7 +229,7 @@ export default function DashboardPage() {
 
             {/* Templates Section */}
             <div className="mt-10">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                 <h2 className="text-lg font-medium text-gray-900">
                   Popular Templates
                 </h2>
@@ -270,7 +252,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
               ) : (
-                <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                   {templates.map((template) => (
                     <TemplateCard
                       key={template.id}
@@ -352,22 +334,22 @@ export default function DashboardPage() {
                       <ProgressWithText
                         label="Content Coverage"
                         value={80}
-                        color="primary"
+                        colorByValue
                       />
                       <ProgressWithText
                         label="Pace"
                         value={65}
-                        color="primary"
+                        colorByValue
                       />
                       <ProgressWithText
                         label="Clarity"
                         value={75}
-                        color="primary"
+                        colorByValue
                       />
                       <ProgressWithText
                         label="Eye Contact"
                         value={50}
-                        color="warning"
+                        colorByValue
                       />
                     </div>
                     <div className="mt-6">
