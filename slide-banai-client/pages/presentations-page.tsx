@@ -22,12 +22,12 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 
-export default function PresentationsPage() {
+export default function PresentationsPage({ initialTab = "all" }: { initialTab?: "all" | "shared" }) {
   const { user } = useAuth();
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("updated");
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
 
   // Fetch presentations
   const {
