@@ -2,7 +2,7 @@ import { createContext, ReactNode, useContext, useEffect, useState } from "react
 import { useQuery, useMutation, UseMutationResult } from "@tanstack/react-query";
 import { onAuthStateChanged } from "firebase/auth";
 import { User, InsertUser } from "@shared/schema";
-import { getQueryFn, apiRequest, queryClient } from "@/lib/queryClient";
+import { getQueryFn, apiRequest, queryClient, setReauthHandler } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { auth } from "@/lib/firebase";
 import {
@@ -42,7 +42,7 @@ async function syncWithBackend(user: User) {
     name: user.name,
     photoURL: user.avatar_url,
     uid: user.firebase_uid,
-  });
+  }, { skipReauth: true });
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -58,6 +58,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => unsubscribe();
   }, []);
+
+  // If the backend forgets the session (e.g. server restart), API calls that
+  // get a 401 re-sync the Firebase login once and retry.
+  useEffect(() => {
+    if (!firebaseUser) {
+      setReauthHandler(null);
+      return;
+    }
+    setReauthHandler(async () => {
+      await syncWithBackend(firebaseUser);
+      sessionStorage.setItem("lastAuthSync", Date.now().toString());
+      return true;
+    });
+    return () => setReauthHandler(null);
+  }, [firebaseUser]);
 
   // Sync with backend at most once a minute
   useEffect(() => {

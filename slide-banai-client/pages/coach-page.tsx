@@ -8,7 +8,6 @@ import { PracticeSession, type PracticeRecording } from "@/components/coach/prac
 import { PracticeResults } from "@/components/coach/practice-results";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { getQueryFn } from "@/lib/queryClient";
 import { coachService, type PracticeAnalysis } from "@/services/coach.service";
 import type { PresentationWithMeta } from "@/lib/types";
 import type { Slide } from "@shared/schema";
@@ -48,7 +47,6 @@ export default function CoachPage() {
     error: presentationsError,
   } = useQuery<PresentationWithMeta[]>({
     queryKey: ["/api/presentations"],
-    queryFn: getQueryFn({ on401: "mockData" }),
     retry: false,
   });
 
@@ -58,7 +56,6 @@ export default function CoachPage() {
     error: sessionsError,
   } = useQuery<CoachSessionRecord[]>({
     queryKey: ["/api/coach/sessions"],
-    queryFn: getQueryFn({ on401: "mockData" }),
     retry: false,
   });
 
@@ -69,8 +66,7 @@ export default function CoachPage() {
   }, [presentationsError, sessionsError, toast]);
 
   const { data: slides = [], isLoading: slidesLoading } = useQuery<Slide[]>({
-    queryKey: ["/api/slides", selectedPresentationId],
-    queryFn: getQueryFn({ on401: "mockData" }),
+    queryKey: [`/api/presentations/${selectedPresentationId}/slides`],
     enabled: !!selectedPresentationId && view === "setup",
   });
 

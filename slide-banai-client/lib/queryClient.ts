@@ -27,18 +27,78 @@ export function resolveApiUrl(url: string): string {
   return url;
 }
 
-async function throwIfResNotOk(res: Response) {
-  if (!res.ok) {
-    const text = (await res.text()) || res.statusText;
-    throw new Error(`${res.status}: ${text}`);
+/** Thrown when the backend says the user is not logged in. */
+export class UnauthorizedError extends Error {
+  readonly status = 401;
+  constructor(message = "Your session has expired. Please sign in again.") {
+    super(message);
+    this.name = "UnauthorizedError";
   }
+}
+
+/** Error from a non-OK API response, using the server's `message` if it sent one. */
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function throwIfResNotOk(res: Response) {
+  if (res.ok) return;
+  const text = await res.text();
+  let message = text || res.statusText;
+  try {
+    const body = JSON.parse(text);
+    if (body?.message) message = body.message;
+  } catch {
+    // Not JSON (e.g. an HTML error page): keep it short
+    if (text.trimStart().startsWith("<")) message = res.statusText || "Request failed";
+  }
+  throw new ApiError(res.status, message || `Request failed (${res.status})`);
+}
+
+/*
+ * Session recovery.
+ *
+ * The backend keeps sessions in memory, so after a server restart the user is
+ * still signed in to Firebase but the backend answers 401. use-auth registers
+ * a handler that re-syncs the Firebase login with the backend; on a 401 we
+ * run it once and retry the request before giving up.
+ */
+let reauthHandler: (() => Promise<boolean>) | null = null;
+let reauthInFlight: Promise<boolean> | null = null;
+
+export function setReauthHandler(handler: (() => Promise<boolean>) | null) {
+  reauthHandler = handler;
+}
+
+function tryReauth(): Promise<boolean> {
+  if (!reauthHandler) return Promise.resolve(false);
+  // Several requests can fail at once; share one re-sync between them
+  reauthInFlight ??= reauthHandler()
+    .catch((err) => {
+      console.warn("Could not restore the backend session:", err);
+      return false;
+    })
+    .finally(() => {
+      reauthInFlight = null;
+    });
+  return reauthInFlight;
+}
+
+/** Called when a request is still 401 after trying to restore the session. */
+function onUnauthorized(): never {
+  // Forget the backend user so protected pages send the user to log in
+  queryClient.setQueryData(["/api/user"], null);
+  throw new UnauthorizedError();
 }
 
 type ApiRequestOptions = {
   /** Send `data` as-is (FormData) instead of JSON. */
   isFormData?: boolean;
-  /** Set to false to get the real 401 instead of mock data. */
-  handleAuth?: boolean;
+  /** Don't try to restore the session on 401 (used by the login sync itself). */
+  skipReauth?: boolean;
 };
 
 export async function apiRequest(
@@ -47,7 +107,6 @@ export async function apiRequest(
   data?: unknown | undefined,
   options?: ApiRequestOptions,
 ): Promise<Response> {
-  const fullUrl = resolveApiUrl(url);
   const headers: Record<string, string> = {};
   let body: BodyInit | undefined;
 
@@ -60,29 +119,20 @@ export async function apiRequest(
     }
   }
 
-  const res = await fetch(fullUrl, {
-    method,
-    headers,
-    body,
-    credentials: "include",
-  });
+  const send = () =>
+    fetch(resolveApiUrl(url), { method, headers, body, credentials: "include" });
 
-  if (res.status === 401 && options?.handleAuth !== false) {
-    console.warn(
-      "Unauthenticated API request in production mode - returning mock data for:",
-      url,
-    );
-    return new Response(JSON.stringify({ success: true, mockData: true }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+  let res = await send();
+  if (res.status === 401 && !options?.skipReauth && (await tryReauth())) {
+    res = await send();
   }
+  if (res.status === 401) onUnauthorized();
 
   await throwIfResNotOk(res);
   return res;
 }
 
-type UnauthorizedBehavior = "returnNull" | "throw" | "mockData";
+type UnauthorizedBehavior = "returnNull" | "throw";
 
 export const getQueryFn: <T>(options: {
   on401: UnauthorizedBehavior;
@@ -90,62 +140,19 @@ export const getQueryFn: <T>(options: {
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
     const path = queryKey[0] as string;
-    const res = await fetch(resolveApiUrl(path), {
-      credentials: "include",
-      headers: {},
-    });
+    const send = () => fetch(resolveApiUrl(path), { credentials: "include" });
 
-    if (
-      res.status === 401 &&
-      (unauthorizedBehavior === "mockData" ||
-        (unauthorizedBehavior === "returnNull" && path.includes("/coach/")))
-    ) {
-      console.warn("Using mock data for query in production mode:", path);
-      if (path.includes("/coach/sessions")) return mockCoachSessions() as any;
-      if (path.includes("/presentations")) return mockPresentations() as any;
-      return { success: true, mockData: true } as any;
-    }
-
-    if (unauthorizedBehavior === "returnNull" && res.status === 401) {
-      return null;
+    let res = await send();
+    if (res.status === 401) {
+      // "returnNull" is for /api/user: being logged out is a normal answer there
+      if (unauthorizedBehavior === "returnNull") return null;
+      if (await tryReauth()) res = await send();
+      if (res.status === 401) onUnauthorized();
     }
 
     await throwIfResNotOk(res);
     return await res.json();
   };
-
-export function mockPresentations() {
-  return [
-    {
-      id: 1001,
-      user_id: 1,
-      title: "Sample Presentation",
-      description: "A demo presentation for testing",
-      thumbnail_url: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      slide_count: 5,
-      is_public: false,
-    },
-  ];
-}
-
-export function mockCoachSessions() {
-  return [
-    {
-      id: 1001,
-      user_id: 1,
-      presentation_id: 1001,
-      created_at: new Date().toISOString(),
-      duration: 180,
-      content_coverage: 85,
-      pace_score: 72,
-      clarity_score: 80,
-      eye_contact_score: 65,
-      overall_score: 75,
-    },
-  ];
-}
 
 export const queryClient = new QueryClient({
   defaultOptions: {
