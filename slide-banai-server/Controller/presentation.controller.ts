@@ -3,7 +3,16 @@ import { storage } from '../storage';
 import { requireAuth } from '../middlewares/auth.middleware';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
-import { insertPresentationSchema, insertSlideSchema } from '@shared/schema';
+import { insertPresentationSchema, insertSlideSchema, type Presentation } from '@shared/schema';
+
+export type PresentationAccess = 'owner' | 'editor' | 'viewer' | null;
+
+/** What the user may do with a presentation: owner, editor, viewer, or nothing. */
+export async function getAccess(presentation: Presentation, userId: number): Promise<PresentationAccess> {
+  if (presentation.owner_id === userId) return 'owner';
+  const collaborators = await storage.getCollaborators(presentation.id);
+  return collaborators.find(c => c.user_id === userId)?.role ?? null;
+}
 
 /**
  * Controller for presentation operations
@@ -83,17 +92,13 @@ export class PresentationController {
         return res.status(404).json({ message: "Presentation not found" });
       }
       
-      // Check if user is owner or collaborator
-      if (presentation.owner_id !== req.user!.id) {
-        const collaborators = await storage.getCollaborators(presentationId);
-        const isCollaborator = collaborators.some(c => c.user_id === req.user!.id);
-        
-        if (!isCollaborator) {
-          return res.status(403).json({ message: "Access denied" });
-        }
+      const access = await getAccess(presentation, req.user!.id);
+      if (!access) {
+        return res.status(403).json({ message: "Access denied" });
       }
       
-      res.json(presentation);
+      // `access` tells the client whether to open the editor read-only
+      res.json({ ...presentation, access });
     } catch (error) {
       this.handleError(error, res, 'Failed to fetch presentation');
     }
@@ -111,12 +116,24 @@ export class PresentationController {
         return res.status(404).json({ message: "Presentation not found" });
       }
       
-      // Only owner can update presentation details
-      if (presentation.owner_id !== req.user!.id) {
-        return res.status(403).json({ message: "Only the owner can update presentation details" });
+      // Owners can change the details; editors can rename (the editor's Save
+      // sends the title). id, owner and counters are never client-editable.
+      const access = await getAccess(presentation, req.user!.id);
+      if (access !== 'owner' && access !== 'editor') {
+        return res.status(403).json({ message: "You don't have permission to edit this presentation" });
       }
       
-      const updatedPresentation = await storage.updatePresentation(presentationId, req.body);
+      const allowed = access === 'owner'
+        ? ['title', 'description', 'template_id', 'thumbnail_url', 'is_public']
+        : ['title'];
+      const changes = Object.fromEntries(
+        Object.entries(req.body || {}).filter(([key]) => allowed.includes(key))
+      );
+      if (typeof changes.title === 'string' && !changes.title.trim()) {
+        return res.status(400).json({ message: "Title can't be empty" });
+      }
+      
+      const updatedPresentation = await storage.updatePresentation(presentationId, changes);
       res.json(updatedPresentation);
     } catch (error) {
       this.handleError(error, res, 'Failed to update presentation');

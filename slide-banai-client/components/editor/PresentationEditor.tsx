@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { cn } from '@/lib/utils';
 import SlidesSidebar from './SlidesSidebar';
 import SlideCanvas from './SlideCanvas';
+import SharePresentationModal from '@/components/share-presentation-modal';
 import {
   Save,
   Download,
@@ -214,6 +215,8 @@ const themes: SlideTheme[] = [
 interface ApiPresentation {
   id: number;
   title: string;
+  /** The current user's access, sent by GET /api/presentations/:id */
+  access?: 'owner' | 'editor' | 'viewer';
 }
 
 interface ApiSlide {
@@ -353,6 +356,11 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
     queryKey: [`/api/presentations/${presentationId}/slides`],
     enabled: !!presentationId,
   });
+
+  // New (unsaved) presentations belong to the current user
+  const access = presentation?.access ?? 'owner';
+  const isOwner = access === 'owner';
+  const canEdit = access !== 'viewer';
 
   // Last saved/loaded state, used to know whether there are unsaved changes.
   // (React Query v5 removed useQuery's onSuccess, so loading happens in effects.)
@@ -525,6 +533,10 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
   
   // Unsaved changes = current title/slides differ from the last saved state
   useEffect(() => {
+    if (!canEdit) {
+      setUnsavedChanges(false);
+      return;
+    }
     const saved = savedSnapshot.current;
     if (!saved) {
       if (!presentationId && slides.length > 0) setUnsavedChanges(true);
@@ -746,7 +758,21 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
             Theme
           </Button>
           
+          {/* Shared presentation: show what this user may do */}
+          {!isOwner && (
+            <span
+              className={cn(
+                "text-xs font-medium px-2 py-1 rounded-full",
+                canEdit ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"
+              )}
+              title={canEdit ? "You can edit this shared presentation" : "Changes you make here are not saved"}
+            >
+              {canEdit ? "Shared with you · Can edit" : "View only"}
+            </span>
+          )}
+
           {/* Save button */}
+          {canEdit && (
           <Button
             variant={unsavedChanges ? "default" : "ghost"}
             size="sm"
@@ -765,6 +791,7 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
               </>
             )}
           </Button>
+          )}
           
           {/* Present button */}
           <Button variant="default" size="sm" className="bg-primary">
@@ -784,10 +811,15 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
                 <Download size={16} className="mr-2" />
                 Export
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setShareModalOpen(true)}>
-                <Share size={16} className="mr-2" />
-                Share
-              </DropdownMenuItem>
+              {isOwner && (
+                <DropdownMenuItem
+                  onClick={() => setShareModalOpen(true)}
+                  disabled={!presentationId}
+                >
+                  <Share size={16} className="mr-2" />
+                  {presentationId ? "Share" : "Share (save first)"}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => window.open(`/preview/${presentationId}`, '_blank')}>
                 <Monitor size={16} className="mr-2" />
@@ -1028,30 +1060,13 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
         </DialogContent>
       </Dialog>
       
-      {/* Share modal placeholder */}
-      <Dialog open={shareModalOpen} onOpenChange={setShareModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Share Presentation</DialogTitle>
-          </DialogHeader>
-          
-          <div className="py-4">
-            <p className="text-sm text-gray-500 mb-4">
-              Share your presentation with others. They will be able to view and edit the presentation if granted permission.
-            </p>
-            
-            <div className="flex items-center space-x-2 mb-4">
-              <Input 
-                value={presentationId ? `${window.location.origin}/presentations/${presentationId}` : 'Create a presentation first to get a shareable link'} 
-                readOnly
-              />
-              <Button disabled={!presentationId}>
-                Copy
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {presentationId && isOwner && (
+        <SharePresentationModal
+          open={shareModalOpen}
+          onOpenChange={setShareModalOpen}
+          presentationId={presentationId}
+        />
+      )}
     </div>
   );
 }

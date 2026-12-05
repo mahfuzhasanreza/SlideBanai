@@ -16,12 +16,17 @@ import TestTranscriptionPage from "@/pages/test-transcription-page";
 import { ProtectedRoute } from "./lib/protected-route";
 import { AuthProvider } from "./hooks/use-auth";
 
+/** "My Presentations" and sidebar "Shared with me" open the same page on different tabs. */
+const AllPresentationsPage = () => <PresentationsPage />;
+const SharedPresentationsPage = () => <PresentationsPage initialTab="shared" />;
+
 function Router() {
   return (
     <Switch>
       <Route path="/auth" component={AuthPage} />
       <ProtectedRoute path="/" component={DashboardPage} />
-      <ProtectedRoute path="/presentations" component={PresentationsPage} />
+      <ProtectedRoute path="/presentations" component={AllPresentationsPage} />
+      <ProtectedRoute path="/shared" component={SharedPresentationsPage} />
       <ProtectedRoute path="/presentations/:id" component={EditorPage} />
       <ProtectedRoute path="/editor/:id" component={EditorPage} />
       <ProtectedRoute path="/editor" component={EditorPage} />

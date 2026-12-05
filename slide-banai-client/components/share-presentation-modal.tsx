@@ -15,6 +15,10 @@ import { Collaborator, User, collaboratorRoleEnum } from "@shared/schema";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Check, Loader2, Share, Trash, UserPlus } from "lucide-react";
 
+type CollaboratorWithUser = Collaborator & {
+  user: { id: number; name: string; email: string; avatar_url: string | null } | null;
+};
+
 interface SharePresentationModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -42,7 +46,7 @@ export default function SharePresentationModal({
     data: collaborators = [],
     isLoading: isLoadingCollaborators,
     refetch: refetchCollaborators,
-  } = useQuery<Collaborator[]>({
+  } = useQuery<CollaboratorWithUser[]>({
     queryKey: [`/api/presentations/${presentationId}/collaborators`],
     enabled: open,
   });
@@ -82,6 +86,7 @@ export default function SharePresentationModal({
         description: "User has been added to this presentation",
       });
       refetchCollaborators();
+      queryClient.invalidateQueries({ queryKey: ["/api/presentations/shared"] });
       form.reset();
     },
     onError: (error: Error) => {
@@ -124,7 +129,7 @@ export default function SharePresentationModal({
 
   // Copy share link to clipboard
   const copyShareLink = () => {
-    const shareUrl = `${window.location.origin}/presentations/shared/${presentationId}`;
+    const shareUrl = `${window.location.origin}/editor/${presentationId}`;
     navigator.clipboard.writeText(shareUrl);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 2000);
@@ -223,21 +228,18 @@ export default function SharePresentationModal({
                   >
                     <div className="flex items-center gap-2">
                       <Avatar className="h-8 w-8">
+                        {collab.user?.avatar_url && <AvatarImage src={collab.user.avatar_url} />}
                         <AvatarFallback>
-                          {collab.user_id
-                            .toString()
-                            .charAt(0)
-                            .toUpperCase()}
+                          {(collab.user?.name || collab.user?.email || "?").charAt(0).toUpperCase()}
                         </AvatarFallback>
                       </Avatar>
                       <div>
                         <div className="text-sm font-medium">
-                          User #{collab.user_id}
+                          {collab.user?.name || `User #${collab.user_id}`}
                         </div>
                         <div className="text-xs text-gray-500">
-                          {collab.role
-                            .charAt(0)
-                            .toUpperCase() + collab.role.slice(1)}
+                          {collab.user?.email ? `${collab.user.email} · ` : ""}
+                          {collab.role === "editor" ? "Can edit" : "Can view"}
                         </div>
                       </div>
                     </div>
@@ -261,13 +263,13 @@ export default function SharePresentationModal({
           <TabsContent value="link" className="pt-4 space-y-4">
             <div className="space-y-2">
               <div className="text-sm text-gray-500">
-                Anyone with the link can view this presentation
+                Only people you added under Collaborators can open this link
               </div>
 
               <div className="flex space-x-2">
                 <Input
                   readOnly
-                  value={`${window.location.origin}/presentations/shared/${presentationId}`}
+                  value={`${window.location.origin}/editor/${presentationId}`}
                   className="flex-1"
                 />
                 <Button

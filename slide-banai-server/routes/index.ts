@@ -5,6 +5,7 @@ import { setupCanvaRoutes } from './canva.routes';
 import { setupPresentationRoutes } from './presentation.routes';
 import { setupAiRoutes } from './ai.routes';
 import { setupOcrRoutes } from './ocr.routes';
+import { setupCollaboratorRoutes } from './collaborator.routes';
 import { setupGenerateRoutes } from './generate.routes';
 import { setupAuth } from '../auth';
 import { log } from '../vite';
@@ -24,6 +25,7 @@ export function registerAllRoutes(app: Express): Server {
   setupCanvaRoutes(app);
   setupAiRoutes(app);
   setupOcrRoutes(app);
+  setupCollaboratorRoutes(app);
   setupGenerateRoutes(app);
   
   // Special route for templates
