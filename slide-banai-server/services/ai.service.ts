@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { ai, AI_MODEL, parseAiJson } from '../ai-client';
 
 /**
  * Service for AI operations using OpenAI
@@ -10,9 +11,7 @@ export class AiService {
    * Creates a new instance of AiService
    */
   constructor() {
-    this.openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-    });
+    this.openai = ai;
   }
   
   /**
@@ -23,7 +22,7 @@ export class AiService {
   async summarizeText(text: string): Promise<string> {
     try {
       const response = await this.openai.chat.completions.create({
-        model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
+        model: AI_MODEL,
         messages: [
           {
             role: "system",
@@ -57,7 +56,7 @@ export class AiService {
   ): Promise<any> {
     try {
       const response = await this.openai.chat.completions.create({
-        model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
+        model: AI_MODEL,
         messages: [
           {
             role: "system",
@@ -71,7 +70,7 @@ export class AiService {
         response_format: { type: "json_object" }
       });
       
-      return JSON.parse(response.choices[0].message.content || "{}");
+      return parseAiJson(response.choices[0].message.content || "{}");
     } catch (error) {
       console.error("Error generating presentation slides:", error);
       throw new Error("Failed to generate presentation: " + (error as Error).message);

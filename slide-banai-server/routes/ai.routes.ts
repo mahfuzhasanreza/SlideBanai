@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { AiController } from '../controllers/ai.controller';
+import { AiController } from '../Controller/ai.controller';
 
 /**
  * Sets up AI-related routes

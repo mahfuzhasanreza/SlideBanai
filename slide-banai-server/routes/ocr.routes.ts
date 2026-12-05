@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { OcrController } from '../controllers/ocr.controller';
+import { OcrController } from '../Controller/ocr.controller';
 
 /**
  * Sets up OCR-related routes

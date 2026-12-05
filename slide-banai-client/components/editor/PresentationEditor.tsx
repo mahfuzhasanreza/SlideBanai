@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useLocation } from 'wouter';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/use-auth';
@@ -210,6 +210,115 @@ const themes: SlideTheme[] = [
   }
 ];
 
+// Shapes returned by the API
+interface ApiPresentation {
+  id: number;
+  title: string;
+}
+
+interface ApiSlide {
+  id: number;
+  presentation_id: number;
+  slide_number: number;
+  title?: string | null;
+  content?: string | null;
+  slide_type?: string | null;
+  layout_type?: string | null;
+  background_color?: string | null;
+}
+
+const SLIDE_DATA_RE = /<!-- slide-data:([\s\S]+?) -->/;
+
+/** Dark text on light backgrounds, light text on dark ones. */
+function textColorsFor(background: string) {
+  const hex = background.replace('#', '');
+  const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex;
+  const n = parseInt(full, 16);
+  if (full.length !== 6 || Number.isNaN(n)) return { heading: '#1f2937', body: '#374151' };
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance < 0.55
+    ? { heading: '#ffffff', body: '#e5e7eb' }
+    : { heading: '#1f2937', body: '#374151' };
+}
+
+/**
+ * Convert a stored slide into editor SlideData.
+ * - Slides saved by the editor carry their full layout in a hidden
+ *   `<!-- slide-data:{...} -->` comment.
+ * - AI-generated slides only have a title and "* bullet" text, so we lay
+ *   them out: a big centered title for title/conclusion slides, otherwise a
+ *   heading with an editable bullet list below it.
+ */
+function apiSlideToSlideData(apiSlide: ApiSlide): SlideData {
+  const content = apiSlide.content || '';
+  const background = apiSlide.background_color || '#ffffff';
+
+  const embedded = content.match(SLIDE_DATA_RE);
+  if (embedded) {
+    try {
+      const data = JSON.parse(embedded[1]);
+      return {
+        id: apiSlide.id,
+        title: data.title || apiSlide.title || `Slide ${apiSlide.slide_number}`,
+        elements: (data.elements || []).map((el: SlideElement) => ({ ...el, id: el.id || uuidv4() })),
+        background: data.background || { type: 'color', value: background },
+        transition: data.transition || 'fade',
+      };
+    } catch (e) {
+      console.error('Could not parse saved slide layout, rebuilding from text:', e);
+    }
+  }
+
+  const lines = content
+    .replace(SLIDE_DATA_RE, '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const title = apiSlide.title?.trim() || lines.shift()?.replace(/^#+\s*/, '') || `Slide ${apiSlide.slide_number}`;
+  const points = lines
+    .filter((l) => l !== title)
+    .map((l) => l.replace(/^([*\-\u2022]|\d+[.)])\s*/, ''));
+  const colors = textColorsFor(background);
+  const isTitleSlide = apiSlide.slide_type === 'title' || apiSlide.slide_type === 'conclusion';
+
+  const elements: SlideElement[] = isTitleSlide
+    ? [
+        {
+          id: uuidv4(), type: 'text', x: 140, y: 220, width: 1000, height: 140, rotation: 0,
+          content: title,
+          style: { fontFamily: 'Arial', fontSize: '52px', fontWeight: 'bold', color: colors.heading, textAlign: 'center' },
+        },
+        ...(points.length
+          ? [{
+              id: uuidv4(), type: 'text' as const, x: 190, y: 380, width: 900, height: 200, rotation: 0,
+              content: points.join('\n'),
+              style: { fontFamily: 'Arial', fontSize: '26px', color: colors.body, textAlign: 'center' as const },
+            }]
+          : []),
+      ]
+    : [
+        {
+          id: uuidv4(), type: 'text', x: 80, y: 60, width: 1120, height: 100, rotation: 0,
+          content: title,
+          style: { fontFamily: 'Arial', fontSize: '40px', fontWeight: 'bold', color: colors.heading, textAlign: 'left' },
+        },
+        {
+          id: uuidv4(), type: 'text', x: 80, y: 190, width: 1120, height: 470, rotation: 0,
+          content: points.length ? points.map((p) => `\u2022 ${p}`).join('\n') : 'Click to edit this text',
+          style: { fontFamily: 'Arial', fontSize: '26px', color: colors.body, textAlign: 'left' },
+        },
+      ];
+
+  return {
+    id: apiSlide.id,
+    title,
+    elements,
+    background: { type: 'color', value: background },
+    transition: 'fade',
+  };
+}
+
 export default function PresentationEditor({ presentationId }: PresentationEditorProps) {
   const [slides, setSlides] = useState<SlideData[]>([]);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -230,14 +339,9 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
     data: presentation,
     isLoading: presentationLoading,
     error: presentationError,
-  } = useQuery({
+  } = useQuery<ApiPresentation>({
     queryKey: [`/api/presentations/${presentationId}`],
     enabled: !!presentationId,
-    onSuccess: (data) => {
-      if (data) {
-        setTitle(data.title);
-      }
-    },
   });
 
   // Fetch slides
@@ -245,249 +349,42 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
     data: apiSlides,
     isLoading: slidesLoading,
     error: slidesError,
-  } = useQuery({
+  } = useQuery<ApiSlide[]>({
     queryKey: [`/api/presentations/${presentationId}/slides`],
     enabled: !!presentationId,
-    onSuccess: (data) => {
-      console.log("Slides data received:", data);
-      
-      if (data && data.length > 0) {
-        // Convert API slides to SlideData format
-        const convertedSlides = data.map(apiSlide => {
-          try {
-            // Try to extract slide data from the content
-            const slideDataMatch = apiSlide.content.match(/<!-- slide-data:(.+?) -->/);
-            if (slideDataMatch && slideDataMatch[1]) {
-              try {
-                const slideData = JSON.parse(slideDataMatch[1]);
-                console.log("Found embedded slide data:", slideData);
-                
-                return {
-                  id: apiSlide.id,
-                  title: slideData.title || `Slide ${apiSlide.slide_number}`,
-                  elements: slideData.elements || [],
-                  background: slideData.background || {
-                    type: 'color',
-                    value: apiSlide.background_color || '#ffffff'
-                  },
-                  transition: slideData.transition || 'fade'
-                };
-              } catch (e) {
-                console.error("Error parsing embedded slide data:", e);
-              }
-            }
-            
-            // If no embedded data or parsing failed, use fallback approach
-            console.log("No embedded data found or parsing failed, extracting from content...");
-            const elements = extractElementsFromContent(apiSlide.content);
-            
-            // If we got no elements, create at least one title element
-            if (elements.length === 0) {
-              console.log("No elements extracted, creating default title element");
-              const titleText = apiSlide.content.split('\n')[0].replace(/^#\s*/, '');
-              elements.push({
-                id: uuidv4(),
-                type: 'text',
-                x: 640, // center of 1280px canvas
-                y: 100,
-                width: 800,
-                height: 80,
-                rotation: 0,
-                content: titleText || `Slide ${apiSlide.slide_number}`,
-                style: {
-                  fontFamily: 'Arial',
-                  fontSize: '36px',
-                  fontWeight: 'bold',
-                  color: '#333333',
-                  textAlign: 'center',
-                }
-              });
-              
-              // Also add a content element with default text
-              elements.push({
-                id: uuidv4(),
-                type: 'text',
-                x: 640, // center
-                y: 350,
-                width: 800,
-                height: 300,
-                rotation: 0,
-                content: "Click to edit this text",
-                style: {
-                  fontFamily: 'Arial',
-                  fontSize: '24px',
-                  color: '#555555',
-                  textAlign: 'center',
-                }
-              });
-            }
-            
-            return {
-              id: apiSlide.id,
-              title: `Slide ${apiSlide.slide_number}`,
-              elements: elements,
-              background: {
-                type: 'color',
-                value: apiSlide.background_color || '#ffffff'
-              },
-              transition: 'fade'
-            };
-          } catch (error) {
-            console.error('Error parsing slide content:', error);
-            // Fallback to empty slide with at least one element
-            return {
-              id: apiSlide.id,
-              title: `Slide ${apiSlide.slide_number}`,
-              elements: [{
-                id: uuidv4(),
-                type: 'text',
-                x: 640, // center of 1280px canvas
-                y: 200,
-                width: 800,
-                height: 80,
-                rotation: 0,
-                content: `Slide ${apiSlide.slide_number}`,
-                style: {
-                  fontFamily: 'Arial',
-                  fontSize: '36px',
-                  fontWeight: 'bold',
-                  color: '#333333',
-                  textAlign: 'center',
-                }
-              },
-              {
-                id: uuidv4(),
-                type: 'text',
-                x: 640, // center of canvas
-                y: 350,
-                width: 800,
-                height: 300,
-                rotation: 0,
-                content: "Click to edit this text",
-                style: {
-                  fontFamily: 'Arial',
-                  fontSize: '24px',
-                  color: '#555555',
-                  textAlign: 'center',
-                }
-              }],
-              background: {
-                type: 'color',
-                value: apiSlide.background_color || '#ffffff'
-              },
-              transition: 'fade'
-            };
-          }
-        });
-        
-        console.log("Converted slides:", convertedSlides);
-        setSlides(convertedSlides);
-      } else {
-        console.warn("No slides found in response:", data);
-      }
-    },
   });
 
-  // Helper function to extract elements from slide content
-  const extractElementsFromContent = (content: string): SlideElement[] => {
-    // Try to extract the slide-data JSON from the comment at the end of the content
-    const slideDataMatch = content.match(/<!-- slide-data:(.+?) -->/);
-    if (slideDataMatch && slideDataMatch[1]) {
-      try {
-        const slideData = JSON.parse(slideDataMatch[1]);
-        if (slideData && Array.isArray(slideData.elements)) {
-          // Make sure each element has a valid UUID to avoid rendering issues
-          console.log("Parsed slide elements:", slideData.elements);
-          return slideData.elements.map(element => {
-            // Handle shape elements specially to ensure they have required properties
-            if (element.type === 'shape' && (!element.shape || typeof element.shape !== 'string')) {
-              console.log("Fixing shape element with missing shape property:", element);
-              return {
-                ...element,
-                id: element.id || uuidv4(),
-                shape: element.shape || 'rectangle',
-                fill: element.fill || '#e6f2ff',
-                stroke: element.stroke || '#3399ff',
-                strokeWidth: element.strokeWidth || 2
-              };
-            }
-            return {
-              ...element,
-              id: element.id || uuidv4()
-            };
-          });
-        }
-      } catch (e) {
-        console.error("Error parsing slide data:", e);
-      }
-    }
-    
-    // Fallback: Parse text content into slide elements
-    const elements: SlideElement[] = [];
-    
-    if (content) {
-      const lines = content.split('\n');
-      let y = 80;
-      
-      lines.forEach((line, index) => {
-        if (line.trim() && !line.includes('<!-- slide-data:')) {
-          // Skip our hidden JSON data
-          
-          if (index === 0) {
-            // Title element centered at the top
-            elements.push({
-              id: uuidv4(),
-              type: 'text',
-              x: 640, // center of 1280px canvas
-              y: 80,
-              width: 800,
-              height: 80,
-              rotation: 0,
-              content: line.startsWith('# ') ? line.substring(2) : line,
-              style: {
-                fontFamily: 'Arial',
-                fontSize: '36px',
-                fontWeight: 'bold',
-                color: '#333333',
-                textAlign: 'center',
-              }
-            });
-            
-            y = 200; // Next element starts lower
-          } else {
-            // Content elements with bullet points if needed
-            let displayText = line;
-            
-            // If line doesn't start with a bullet point, add one
-            if (!displayText.startsWith('•') && !displayText.startsWith('-') && !displayText.startsWith('*')) {
-              displayText = '• ' + displayText;
-            }
-            
-            elements.push({
-              id: uuidv4(),
-              type: 'text',
-              x: 640, // center of canvas
-              y,
-              width: 800,
-              height: 50,
-              rotation: 0,
-              content: displayText,
-              style: {
-                fontFamily: 'Arial',
-                fontSize: '24px',
-                color: '#555555',
-                textAlign: 'left',
-              }
-            });
-            
-            y += 60; // Space between bullet points
-          }
-        }
-      });
-    }
-    
-    return elements;
-  };
+  // Last saved/loaded state, used to know whether there are unsaved changes.
+  // (React Query v5 removed useQuery's onSuccess, so loading happens in effects.)
+  const savedSnapshot = useRef<{ title: string; slides: string } | null>(null);
+  const unsavedChangesRef = useRef(unsavedChanges);
+  unsavedChangesRef.current = unsavedChanges;
+
+  useEffect(() => {
+    if (!presentation) return;
+    setTitle(presentation.title);
+    if (savedSnapshot.current) savedSnapshot.current.title = presentation.title;
+  }, [presentation]);
+
+  useEffect(() => {
+    if (!apiSlides) return;
+    // Don't overwrite edits the user hasn't saved yet
+    if (savedSnapshot.current && unsavedChangesRef.current) return;
+
+    const loaded = apiSlides.length > 0
+      ? [...apiSlides]
+          .sort((a, b) => a.slide_number - b.slide_number)
+          .map(apiSlideToSlideData)
+      : [createDefaultTitleSlide(), createDefaultContentSlide()];
+
+    setSlides(loaded);
+    setCurrentSlideIndex((i) => Math.min(i, loaded.length - 1));
+    savedSnapshot.current = {
+      title: presentation?.title ?? title,
+      // Default slides for an empty presentation count as unsaved
+      slides: apiSlides.length > 0 ? JSON.stringify(loaded) : '',
+    };
+  }, [apiSlides]);
 
   // Save presentation mutation
   const savePresentationMutation = useMutation({
@@ -519,52 +416,44 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
         // Update existing presentation
         const res = await apiRequest("PUT", `/api/presentations/${presentationId}`, {
           title,
-        });
+        }, { handleAuth: false });
         
-        // Update or create slides
+        // New slides also get numeric ids (Date.now()), so only ids the
+        // server returned count as existing slides.
+        const serverIds = new Set((apiSlides ?? []).map((s) => s.id));
+
         for (let i = 0; i < slides.length; i++) {
-          const slideContent = serializeSlideContent(slides[i]);
-          const slideId = typeof slides[i].id === 'number' ? slides[i].id : null;
-          
-          if (slideId) {
-            // Update existing slide
-            await apiRequest("PUT", `/api/slides/${slideId}`, {
-              content: slideContent,
-              background_color: slides[i].background.type === 'color' ? slides[i].background.value : '#ffffff',
-              presentation_id: presentationId
-            });
+          const slide = slides[i];
+          const payload = {
+            slide_number: i + 1,
+            title: slide.title,
+            content: serializeSlideContent(slide),
+            background_color: slide.background.type === 'color' ? slide.background.value : '#ffffff',
+          };
+
+          if (serverIds.has(slide.id)) {
+            await apiRequest("PUT", `/api/slides/${slide.id}`, payload, { handleAuth: false });
           } else {
-            // Create new slide
-            await apiRequest("POST", "/api/slides", {
-              presentation_id: presentationId,
-              slide_number: i + 1,
-              content: slideContent,
-              status: "draft",
-              background_color: slides[i].background.type === 'color' ? slides[i].background.value : '#ffffff',
-            });
+            await apiRequest("POST", "/api/slides", { ...payload, presentation_id: presentationId }, { handleAuth: false });
           }
         }
-        
-        // If slides were removed, we need to delete them
-        if (apiSlides) {
-          const currentSlideIds = slides
-            .map(s => s.id)
-            .filter(id => typeof id === 'number');
-          
-          const removedSlides = apiSlides.filter(
-            s => !currentSlideIds.includes(s.id)
-          );
-          
-          // Delete removed slides
-          for (const slide of removedSlides) {
-            await apiRequest("DELETE", `/api/slides/${slide.id}`);
+
+        // Delete slides that were removed in the editor
+        const currentIds = new Set(slides.map((s) => s.id));
+        for (const apiSlide of apiSlides ?? []) {
+          if (!currentIds.has(apiSlide.id)) {
+            await apiRequest("DELETE", `/api/slides/${apiSlide.id}`, undefined, { handleAuth: false });
           }
         }
-        
+
         return await res.json();
       }
     },
     onSuccess: (data) => {
+      // Mark as saved before refetching so the fresh server copy (with real
+      // slide ids) replaces the local slides.
+      unsavedChangesRef.current = false;
+      setUnsavedChanges(false);
       queryClient.invalidateQueries({ 
         queryKey: [`/api/presentations/${data.id}`]
       });
@@ -634,11 +523,14 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
     }
   }, [presentationId]);
   
-  // Set unsaved changes flag when slides or title change
+  // Unsaved changes = current title/slides differ from the last saved state
   useEffect(() => {
-    if (apiSlides && slides.length > 0) {
-      setUnsavedChanges(true);
+    const saved = savedSnapshot.current;
+    if (!saved) {
+      if (!presentationId && slides.length > 0) setUnsavedChanges(true);
+      return;
     }
+    setUnsavedChanges(title !== saved.title || JSON.stringify(slides) !== saved.slides);
   }, [slides, title]);
 
   // Add a new slide
@@ -719,10 +611,10 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
     const theme = themes.find(t => t.id === themeId);
     if (!theme) return;
     
-    const themedSlides = slides.map(slide => ({
+    const themedSlides: SlideData[] = slides.map(slide => ({
       ...slide,
       background: {
-        type: 'color',
+        type: 'color' as const,
         value: theme.backgroundColor
       },
       // Update text elements with theme fonts

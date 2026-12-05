@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { storage } from '../storage';
-import { requireAuth } from '../middleware/auth.middleware';
+import { requireAuth } from '../middlewares/auth.middleware';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
 import { insertPresentationSchema, insertSlideSchema } from '@shared/schema';
@@ -206,48 +206,66 @@ export class PresentationController {
   }
   
   /**
+   * Load a slide and check the current user may edit it (owner or editor
+   * collaborator). Sends the error response and returns null if not.
+   */
+  private async getEditableSlide(req: Request, res: Response) {
+    const slideId = parseInt(req.params.id);
+    const slide = Number.isFinite(slideId) ? await storage.getSlideById(slideId) : undefined;
+    if (!slide) {
+      res.status(404).json({ message: "Slide not found" });
+      return null;
+    }
+
+    const presentation = await storage.getPresentationById(slide.presentation_id);
+    if (!presentation) {
+      res.status(404).json({ message: "Presentation not found" });
+      return null;
+    }
+
+    if (presentation.owner_id !== req.user?.id) {
+      const collaborators = await storage.getCollaborators(slide.presentation_id);
+      const isEditor = collaborators.some(c => c.user_id === req.user?.id && c.role === 'editor');
+      if (!isEditor) {
+        res.status(403).json({ message: "You don't have permission to edit slides" });
+        return null;
+      }
+    }
+    return slide;
+  }
+
+  /**
    * Update a slide
    */
   async updateSlide(req: Request, res: Response) {
     try {
-      const slideId = parseInt(req.params.id);
-      
-      // Get slide by ID
-      const slides = await storage.getSlidesByPresentationId(req.body.presentation_id);
-      const slide = slides.find(s => s.id === slideId);
-      
-      if (!slide) {
-        // If slide not found by ID, try to get it by slide_number
-        const slideByNumber = slides.find(s => s.slide_number === parseInt(req.params.id));
-        if (slideByNumber) {
-          const updatedSlide = await storage.updateSlide(slideByNumber.id, req.body);
-          return res.json(updatedSlide);
-        }
-        return res.status(404).json({ message: "Slide not found" });
-      }
-      
-      // Check if user has access to edit
-      const presentation = await storage.getPresentationById(slide.presentation_id);
-      if (!presentation) {
-        return res.status(404).json({ message: "Presentation not found" });
-      }
-      
-      if (presentation.owner_id !== req.user?.id) {
-        const collaborators = await storage.getCollaborators(slide.presentation_id);
-        const isEditor = collaborators.some(c => c.user_id === req.user?.id && c.role === 'editor');
-        
-        if (!isEditor) {
-          return res.status(403).json({ message: "You don't have permission to edit slides" });
-        }
-      }
-      
-      const updatedSlide = await storage.updateSlide(slideId, req.body);
+      const slide = await this.getEditableSlide(req, res);
+      if (!slide) return;
+
+      // A slide can't be moved to another presentation or have its id changed
+      const { id: _id, presentation_id: _pid, created_at: _c, ...changes } = req.body || {};
+      const updatedSlide = await storage.updateSlide(slide.id, changes);
       res.json(updatedSlide);
     } catch (error) {
       this.handleError(error, res, 'Failed to update slide');
     }
   }
-  
+
+  /**
+   * Delete a slide
+   */
+  async deleteSlide(req: Request, res: Response) {
+    try {
+      const slide = await this.getEditableSlide(req, res);
+      if (!slide) return;
+
+      await storage.deleteSlide(slide.id);
+      res.status(204).end();
+    } catch (error) {
+      this.handleError(error, res, 'Failed to delete slide');
+    }
+  }
+
   /**
    * Register all routes
    */
@@ -262,6 +280,7 @@ export class PresentationController {
     const createSlide = this.createSlide.bind(this);
     const getPresentationSlides = this.getPresentationSlides.bind(this);
     const updateSlide = this.updateSlide.bind(this);
+    const deleteSlide = this.deleteSlide.bind(this);
     
     // Register presentation routes
     app.post("/api/presentations", requireAuth, createPresentation);
@@ -275,5 +294,6 @@ export class PresentationController {
     app.post("/api/slides", requireAuth, createSlide);
     app.get("/api/presentations/:id/slides", requireAuth, getPresentationSlides);
     app.put("/api/slides/:id", requireAuth, updateSlide);
+    app.delete("/api/slides/:id", requireAuth, deleteSlide);
   }
 }

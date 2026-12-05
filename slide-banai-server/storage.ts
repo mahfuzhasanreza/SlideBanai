@@ -34,6 +34,7 @@ export interface IStorage {
   // Slide operations
   createSlide(slide: InsertSlide): Promise<Slide>;
   getSlidesByPresentationId(presentationId: number): Promise<Slide[]>;
+  getSlideById(id: number): Promise<Slide | undefined>;
   updateSlide(id: number, data: Partial<Slide>): Promise<Slide>;
   deleteSlide(id: number): Promise<void>;
 
@@ -284,6 +285,10 @@ export class MemStorage implements IStorage {
     return Array.from(this.slides.values())
       .filter(slide => slide.presentation_id === presentationId)
       .sort((a, b) => a.slide_number - b.slide_number);
+  }
+
+  async getSlideById(id: number): Promise<Slide | undefined> {
+    return this.slides.get(id);
   }
 
   async updateSlide(id: number, data: Partial<Slide>): Promise<Slide> {

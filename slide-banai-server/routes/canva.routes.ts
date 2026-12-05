@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { CanvaController } from '../controllers/canva.controller';
+import { CanvaController } from '../Controller/canva.controller';
 
 /**
  * Sets up routes for Canva integration
