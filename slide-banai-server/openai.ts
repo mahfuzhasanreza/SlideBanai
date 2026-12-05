@@ -661,6 +661,13 @@ export async function generateVisualRichSlide(
 }
 
 
+/** Uploaded documents can be huge; this keeps requests fast and within quota. */
+const MAX_SOURCE_CHARS = 40_000;
+
+function limitText(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(0, max) + "\n\n[Document truncated]";
+}
+
 export interface OutlineRequest {
   prompt: string;
   numberOfSlides?: number;
@@ -721,7 +728,7 @@ Rules: "outline" has exactly ${numberOfSlides} items numbered from 1. The first 
         },
         {
           role: "user",
-          content: `${details ? details + "\n\n" : ""}${req.prompt}`,
+          content: `${details ? details + "\n\n" : ""}${limitText(req.prompt, MAX_SOURCE_CHARS)}`,
         },
       ],
       response_format: { type: "json_object" },

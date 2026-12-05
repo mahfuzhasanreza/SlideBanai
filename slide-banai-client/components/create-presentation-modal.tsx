@@ -350,7 +350,12 @@ export default function CreatePresentationModal({
       });
 
       if (!response.ok) {
-        throw new Error("Failed to process the file");
+        const body = await response.json().catch(() => null);
+        throw new Error(
+          response.status === 401
+            ? "Please log in again, then retry the upload."
+            : body?.message || "Failed to process the file",
+        );
       }
 
       const data = await response.json();
@@ -362,9 +367,11 @@ export default function CreatePresentationModal({
       });
       
     } catch (error) {
+      setUploadedFile(null);
+      setUploadedText(null);
       toast({
-        title: "OCR Processing Failed",
-        description: "Unable to extract text from the uploaded file",
+        title: "Could not read the file",
+        description: error instanceof Error ? error.message : "Unable to extract text from the uploaded file",
         variant: "destructive",
       });
     } finally {
@@ -629,7 +636,7 @@ export default function CreatePresentationModal({
                 <div className="border-2 border-dashed border-gray-300 rounded-md p-6 text-center">
                   <Input
                     type="file"
-                    accept=".pdf,.jpg,.jpeg,.png,.docx,.txt"
+                    accept=".pdf,.docx,.pptx,.txt,.jpg,.jpeg,.png,.webp"
                     className="hidden"
                     id="file-upload"
                     onChange={handleFileUpload}
