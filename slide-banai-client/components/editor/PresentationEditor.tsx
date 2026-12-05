@@ -416,7 +416,7 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
         // Update existing presentation
         const res = await apiRequest("PUT", `/api/presentations/${presentationId}`, {
           title,
-        }, { handleAuth: false });
+        });
         
         // New slides also get numeric ids (Date.now()), so only ids the
         // server returned count as existing slides.
@@ -432,9 +432,9 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
           };
 
           if (serverIds.has(slide.id)) {
-            await apiRequest("PUT", `/api/slides/${slide.id}`, payload, { handleAuth: false });
+            await apiRequest("PUT", `/api/slides/${slide.id}`, payload);
           } else {
-            await apiRequest("POST", "/api/slides", { ...payload, presentation_id: presentationId }, { handleAuth: false });
+            await apiRequest("POST", "/api/slides", { ...payload, presentation_id: presentationId });
           }
         }
 
@@ -442,7 +442,7 @@ export default function PresentationEditor({ presentationId }: PresentationEdito
         const currentIds = new Set(slides.map((s) => s.id));
         for (const apiSlide of apiSlides ?? []) {
           if (!currentIds.has(apiSlide.id)) {
-            await apiRequest("DELETE", `/api/slides/${apiSlide.id}`, undefined, { handleAuth: false });
+            await apiRequest("DELETE", `/api/slides/${apiSlide.id}`, undefined);
           }
         }
 
