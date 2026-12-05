@@ -16,5 +16,5 @@
     }
   },
   "include": ["**/*.ts", "../shared/**/*.ts"],
-  "exclude": ["node_modules", "presentation.controller.ts"]
+  "exclude": ["node_modules", "presentation.controller.ts", "ocr.ts"]
 }

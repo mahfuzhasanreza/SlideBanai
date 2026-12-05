@@ -22,9 +22,9 @@
     "openai": "^4.77.0",
     "passport": "^0.7.0",
     "passport-local": "^1.0.0",
-    "pdf-parse": "^1.1.1",
     "tesseract.js": "^5.1.1",
     "tsx": "^4.19.2",
+    "unpdf": "^2.2.3",
     "ws": "^8.18.0",
     "zod": "^3.23.8",
     "zod-validation-error": "^3.4.0"

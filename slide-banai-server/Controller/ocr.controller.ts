@@ -1,5 +1,5 @@
-import { Request, Response } from 'express';
-import { OcrService } from '../services/ocr.service';
+import { Request, Response, NextFunction } from 'express';
+import { OcrService, DocumentError } from '../services/ocr.service';
 import { AiService } from '../services/ai.service';
 import { requireAuth } from '../middlewares/auth.middleware';
 import multer from 'multer';
@@ -30,6 +30,10 @@ export class OcrController {
    * Handle error responses consistently
    */
   private handleError(error: unknown, res: Response, message: string) {
+    // Errors about the uploaded file itself already have a user-facing message
+    if (error instanceof DocumentError) {
+      return res.status(error.status).json({ error: true, message: error.message });
+    }
     console.error(`OCR Error - ${message}:`, error);
     const statusCode = error instanceof Error && 'status' in error ? (error as any).status : 500;
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
@@ -54,7 +58,8 @@ export class OcrController {
       
       const text = await this.ocrService.extractTextFromDocument(
         req.file.buffer,
-        req.file.mimetype
+        req.file.mimetype,
+        req.file.originalname
       );
       
       res.json({ 
@@ -83,7 +88,8 @@ export class OcrController {
       // Extract text from document
       const text = await this.ocrService.extractTextFromDocument(
         req.file.buffer,
-        req.file.mimetype
+        req.file.mimetype,
+        req.file.originalname
       );
       
       // Generate summary using AI service
@@ -106,14 +112,23 @@ export class OcrController {
    * Register all routes
    */
   registerRoutes(app: any) {
-    // Prepare middleware for file uploads
-    const fileUploadMiddleware = upload.single('file');
+    // Accept one file in the "file" field; turn upload errors into 4xx
+    const fileUploadMiddleware = (req: Request, res: Response, next: NextFunction) => {
+      upload.single('file')(req, res, (err: any) => {
+        if (!err) return next();
+        const message = err.code === 'LIMIT_FILE_SIZE'
+          ? 'File is too large. The maximum size is 10 MB.'
+          : `Upload failed: ${err.message}`;
+        res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: true, message });
+      });
+    };
     
     // Bind methods to the instance
     const extractText = this.extractText.bind(this);
     const extractAndSummarize = this.extractAndSummarize.bind(this);
     
-    // Register routes
+    // Register routes. /api/ocr is what the client calls.
+    app.post('/api/ocr', requireAuth, fileUploadMiddleware, extractText);
     app.post('/api/ocr/extract', requireAuth, fileUploadMiddleware, extractText);
     app.post('/api/ocr/summarize', requireAuth, fileUploadMiddleware, extractAndSummarize);
   }
