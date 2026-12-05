@@ -1,7 +1,4 @@
-import OpenAI from "openai";
-
-// the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-placeholder' });
+import { ai as openai, AI_MODEL, aiErrorMessage, parseAiJson } from "./ai-client";
 
 /**
  * Content Architecture: NLP Pipeline 
@@ -79,7 +76,7 @@ export async function generatePresentationSlides(
       : 'Create a professional, modern design';
 
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -125,15 +122,14 @@ export async function generatePresentationSlides(
       ],
       response_format: { type: "json_object" },
       temperature: 0.7,
-      max_tokens: 3000
+      max_tokens: 16000
     });
 
-    const result = JSON.parse(response.choices[0].message.content);
-    // Return the first variant's slides if we can't get variants array
+    const result = parseAiJson(response.choices[0].message.content);
     return result.variants || [];
   } catch (error: any) {
     console.error("Error generating presentation slides:", error.message);
-    throw new Error("Failed to generate presentation slides");
+    throw new Error(`Failed to generate presentation slides: ${aiErrorMessage(error)}`);
   }
 }
 
@@ -145,7 +141,7 @@ export async function generatePresentationSlides(
 export async function analyzePresentation(presentationText: string): Promise<any> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -169,7 +165,7 @@ export async function analyzePresentation(presentationText: string): Promise<any
       temperature: 0.7
     });
 
-    return JSON.parse(response.choices[0].message.content);
+    return parseAiJson(response.choices[0].message.content);
   } catch (error: any) {
     console.error("Error analyzing presentation:", error.message);
     throw new Error("Failed to analyze presentation");
@@ -184,7 +180,7 @@ export async function analyzePresentation(presentationText: string): Promise<any
 export async function summarizeOcrText(text: string): Promise<string> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -245,7 +241,7 @@ export async function applyAIRefinement(
     }
 
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -294,7 +290,7 @@ export async function generateChartFromData(
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: `Title: ${title || 'Chart from data'}\nData:\n${dataString}` }
@@ -305,7 +301,7 @@ export async function generateChartFromData(
     });
 
     // Parse the response
-    const chartConfig = JSON.parse(response.choices[0].message.content || '{}');
+    const chartConfig = parseAiJson(response.choices[0].message.content || '{}');
     
     // Add some default values if missing
     if (!chartConfig.type && chartType !== 'auto') {
@@ -349,7 +345,7 @@ export async function extractTabularData(content: string): Promise<any> {
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: content }
@@ -360,7 +356,7 @@ export async function extractTabularData(content: string): Promise<any> {
     });
 
     // Parse the response
-    const result = JSON.parse(response.choices[0].message.content || '{"tables":[]}');
+    const result = parseAiJson(response.choices[0].message.content || '{"tables":[]}');
     return result;
   } catch (error: any) {
     console.error("Error extracting tabular data:", error.message);
@@ -377,7 +373,7 @@ export async function extractTabularData(content: string): Promise<any> {
 export async function modelContentTopics(content: string): Promise<TopicModelResult> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -406,7 +402,7 @@ export async function modelContentTopics(content: string): Promise<TopicModelRes
       temperature: 0.3
     });
 
-    const result = JSON.parse(response.choices[0].message.content || '{}');
+    const result = parseAiJson(response.choices[0].message.content || '{}');
     
     // Ensure default structure if parsing fails
     return {
@@ -428,7 +424,7 @@ export async function modelContentTopics(content: string): Promise<TopicModelRes
 export async function extractKeyPhrases(content: string): Promise<KeyPhraseResult> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -458,7 +454,7 @@ export async function extractKeyPhrases(content: string): Promise<KeyPhraseResul
       temperature: 0.3
     });
 
-    const result = JSON.parse(response.choices[0].message.content || '{}');
+    const result = parseAiJson(response.choices[0].message.content || '{}');
     
     // Ensure default structure if parsing fails
     return {
@@ -481,7 +477,7 @@ export async function extractKeyPhrases(content: string): Promise<KeyPhraseResul
 export async function extractContentElements(content: string): Promise<ContentStructureElements> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -524,7 +520,7 @@ export async function extractContentElements(content: string): Promise<ContentSt
       temperature: 0.3
     });
 
-    const result = JSON.parse(response.choices[0].message.content || '{}');
+    const result = parseAiJson(response.choices[0].message.content || '{}');
     
     // Ensure default structure if parsing fails
     return {
@@ -557,7 +553,7 @@ export async function generateSlideRecommendations(
     const elementsJson = JSON.stringify(elements);
     
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         {
           role: "system",
@@ -587,7 +583,7 @@ export async function generateSlideRecommendations(
       max_tokens: 2000
     });
 
-    const result = JSON.parse(response.choices[0].message.content || '[]');
+    const result = parseAiJson(response.choices[0].message.content || '[]');
     
     // Ensure we return an array
     return Array.isArray(result) ? result : [];
@@ -629,7 +625,7 @@ export async function generateVisualRichSlide(
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4o", // the newest OpenAI model is "gpt-4o" which was released May 13, 2024
+      model: AI_MODEL,
       messages: [
         { role: "system", content: enhancementPrompt },
         { role: "user", content: slideContent }
@@ -640,7 +636,7 @@ export async function generateVisualRichSlide(
     });
 
     // Parse the response
-    const enhancedSlide = JSON.parse(response.choices[0].message.content || '{}');
+    const enhancedSlide = parseAiJson(response.choices[0].message.content || '{}');
     
     // Check for tabular data in the slide content
     if (slideContent.includes('|') || slideContent.includes('table') || slideContent.includes('csv')) {
@@ -661,5 +657,92 @@ export async function generateVisualRichSlide(
   } catch (error: any) {
     console.error("Error generating visual-rich slide:", error.message);
     throw new Error("Failed to generate visual-rich slide");
+  }
+}
+
+
+export interface OutlineRequest {
+  prompt: string;
+  numberOfSlides?: number;
+  language?: string;
+  timePeriod?: string;
+  audienceKnowledge?: string;
+  projectType?: string;
+  sourceType?: string;
+}
+
+/**
+ * Generate an editable presentation outline (shape used by the client's
+ * OutlineEditor: title, theme, estimated_duration, outline[], sections[],
+ * audience_takeaways[]).
+ */
+export async function generateOutline(req: OutlineRequest): Promise<any> {
+  const numberOfSlides = Math.min(Math.max(Number(req.numberOfSlides) || 10, 1), 30);
+  const language = req.language || "english";
+  const details = [
+    req.projectType && `Presentation type: ${req.projectType}`,
+    req.audienceKnowledge && `Audience knowledge level: ${req.audienceKnowledge}`,
+    req.timePeriod && `Time available: ${req.timePeriod}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: AI_MODEL,
+      messages: [
+        {
+          role: "system",
+          content: `You are an expert presentation planner. Create an outline for a ${numberOfSlides}-slide presentation.
+Write all text in ${language}.
+${req.sourceType === "upload" ? "The user text is extracted from a document: base the outline on its content." : ""}
+
+Return ONLY a JSON object with exactly this structure:
+{
+  "title": "string",
+  "theme": "string - one-line description of the overall message",
+  "estimated_duration": "string, e.g. '10 minutes'",
+  "outline": [
+    {
+      "slide_number": number,
+      "title": "string",
+      "type": "title|section|content|quote|conclusion",
+      "key_points": ["string", "..."],
+      "notes": "string - short speaker notes"
+    }
+  ],
+  "sections": [
+    { "title": "string", "slide_numbers": [number], "key_message": "string" }
+  ],
+  "audience_takeaways": ["string", "..."]
+}
+
+Rules: "outline" has exactly ${numberOfSlides} items numbered from 1. The first slide is type "title" and the last is "conclusion". Each slide has 2-5 concise key_points.`,
+        },
+        {
+          role: "user",
+          content: `${details ? details + "\n\n" : ""}${req.prompt}`,
+        },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.7,
+      max_tokens: 16000,
+    });
+
+    const outline = parseAiJson(response.choices[0].message.content);
+    if (!Array.isArray(outline.outline) || outline.outline.length === 0) {
+      throw new Error("AI returned an outline with no slides");
+    }
+    outline.outline = outline.outline.map((slide: any, i: number) => ({
+      ...slide,
+      slide_number: i + 1,
+      key_points: Array.isArray(slide.key_points)
+        ? slide.key_points
+        : String(slide.key_points || "").split("\n").filter(Boolean),
+    }));
+    return outline;
+  } catch (error: any) {
+    console.error("Error generating outline:", error.message);
+    throw new Error(`Failed to generate outline: ${aiErrorMessage(error)}`);
   }
 }

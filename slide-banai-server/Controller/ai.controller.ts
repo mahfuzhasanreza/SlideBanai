@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { AiService } from '../services/ai.service';
-import { requireAuth } from '../middleware/auth.middleware';
+import { requireAuth } from '../middlewares/auth.middleware';
 
 /**
  * Controller for AI operations

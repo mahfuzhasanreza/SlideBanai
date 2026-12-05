@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { OcrService } from '../services/ocr.service';
 import { AiService } from '../services/ai.service';
-import { requireAuth } from '../middleware/auth.middleware';
+import { requireAuth } from '../middlewares/auth.middleware';
 import multer from 'multer';
 
 // Configure multer for file uploads

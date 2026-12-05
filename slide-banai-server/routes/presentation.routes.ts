@@ -1,5 +1,5 @@
 import { Express } from 'express';
-import { PresentationController } from '../controllers/presentation.controller';
+import { PresentationController } from '../Controller/presentation.controller';
 
 /**
  * Sets up presentation-related routes
